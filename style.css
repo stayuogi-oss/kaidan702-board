@@ -147,6 +147,23 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .cal-detail{margin-top:14px}
 @media (min-width:700px){.cal-day{min-height:110px}.cal-ev{font-size:12.5px}}
 
+/* ===== 週の報告 ===== */
+.report-status{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+.rs{display:flex;flex-direction:column;gap:2px;width:100%;padding:6px 10px;border:2px solid #111;border-radius:10px;background:#fff;text-align:left;font-weight:800}
+.rs .rs-team{font-size:15px}
+.rs .rs-state{font-size:13px}
+.rs.is-done .rs-state{color:var(--ok)}
+.rs.is-missing{border-style:dashed;background:#fff8e1}
+.rs.is-missing .rs-state{color:#8a4b00}
+.rep-block{margin:6px 0 0}
+.rep-block h4{margin:0;font-size:14px;font-weight:900;color:var(--ink-2)}
+.rep-block p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.rep-ask{margin-top:8px;padding:6px 10px;border:2px solid var(--high);border-radius:8px;background:#fff8e1}
+.rep-ask.is-open{border-color:var(--late);background:var(--late-bg)}
+.rep-reply{margin-top:6px;padding:6px 10px;border-left:5px solid var(--ok);background:#eef8f1}
+.b-ask-open{background:var(--late);border-color:var(--late);color:#fff}
+.b-ask-done{background:var(--ok);border-color:var(--ok);color:#fff}
+
 /* ===== チームページ ===== */
 .team-head{border:3px solid #111;border-radius:12px;padding:12px 14px;border-left-width:14px;margin-bottom:6px}
 .team-head h2{margin:0;font-size:22px;font-weight:900}

@@ -14,6 +14,7 @@
   var SCH_STATUS = ['予定', '進行中', '完了', '延期', '中止'];
   var SCH_DONE = { '完了': 1, '中止': 1 };
   var WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+  var ASK_STATUS = ['なし', '未対応', '対応済み'];
 
   var state = {
     data: null, loading: false, fetchedAt: 0, tab: 'home',
@@ -22,7 +23,7 @@
     teamSel: '', showDone: false, matTeam: '',
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
     gate: false, viewMem: '',
-    schView: 'cal', calMonth: '', calDay: ''
+    schView: 'cal', calMonth: '', calDay: '', showAllReports: false
   };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -61,6 +62,13 @@
   /* ===== 日付 ===== */
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function todayIso() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  /** その日を含む週の月曜日 */
+  function mondayOf(iso) {
+    var p = iso.split('-'), dt = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]));
+    var back = (dt.getUTCDay() + 6) % 7;
+    dt = new Date(dt.getTime() - back * 864e5);
+    return dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate());
+  }
   function isoToUtc(iso) { var p = iso.split('-'); return Date.UTC(+p[0], +p[1] - 1, +p[2]); }
   function dayDiff(iso) { return iso ? Math.round((isoToUtc(iso) - isoToUtc(todayIso())) / 864e5) : null; }
   function fmtDay(iso) {
@@ -295,6 +303,32 @@
     ]);
   }
 
+  function reportItem(r, opts) {
+    opts = opts || {};
+    var editable = canEdit(r.team) && r.id;
+    var kids = [
+      el('div', { cls: 'item-head' }, [
+        opts.hideTeam ? null : teamTag(r.team),
+        el('span', { cls: 'badge', text: (r.week ? fmtDay(r.week) : '日付なし') + 'の週' }),
+        r.status === '未対応' ? el('span', { cls: 'badge b-ask-open', text: '相談：未対応' }) : r.status === '対応済み' ? el('span', { cls: 'badge b-ask-done', text: '相談：対応済み' }) : null,
+        r.updated ? el('span', { cls: 'muted', text: r.updated + ' 更新' }) : null
+      ])
+    ];
+    if (!opts.askOnly) {
+      if (r.done) kids.push(el('div', { cls: 'rep-block' }, [el('h4', { text: '進んだこと' }), el('p', { text: r.done })]));
+      if (r.next) kids.push(el('div', { cls: 'rep-block' }, [el('h4', { text: '次にやること' }), el('p', { text: r.next })]));
+    }
+    if (r.ask) kids.push(el('div', { cls: 'rep-ask' + (r.status === '未対応' ? ' is-open' : '') }, [el('h4', { text: '相談・困りごと' }), el('p', { text: r.ask })]));
+    if (r.reply) kids.push(el('div', { cls: 'rep-reply' }, [el('h4', { text: '対応メモ' }), el('p', { text: r.reply })]));
+    if (editable) {
+      kids.push(el('div', { cls: 'actions' }, [
+        r.status === '未対応' ? btn('✓ 対応済みにする', 'btn-primary', function () { quickStatus('report', r.id, '対応済み'); }) : null,
+        btn(r.status === '未対応' ? '返事・対応メモを書く' : '編集', '', function () { openForm('report', r); })
+      ]));
+    }
+    return el('li', { cls: 'item' }, kids);
+  }
+
   function emptyLi(text) { return el('li', { cls: 'empty', text: text }); }
 
   function quickStatus(kind, id, status) {
@@ -324,6 +358,7 @@
     $('eventName').textContent = s.eventName;
     var meta = [];
     if (s.eventDate) meta.push('開催日 ' + s.eventDate.replace(/-/g, '/') + ' ' + fmtDay(s.eventDate).replace(/^.*(\(.\))$/, '$1'));
+    if (s.venue) meta.push('会場 ' + s.venue);
     if (s.lastUpdated) meta.push('最終更新 ' + s.lastUpdated);
     $('eventMeta').textContent = meta.join('　／　');
     var map = { '予定通り': ['st-ok', '● 予定通り'], '変更あり': ['st-change', '▲ 変更あり'], '中止・延期': ['st-cancel', '✕ 中止・延期'] };
@@ -347,6 +382,26 @@
   }
 
   function renderHome(d) {
+    var reports = d.reports || [];
+    var asks = reports.filter(function (r) { return r.status === '未対応'; });
+    $('askCount').textContent = asks.length;
+    var al = $('askList'); clear(al);
+    if (!asks.length) al.appendChild(emptyLi('未対応の相談はありません。'));
+    asks.forEach(function (r) { al.appendChild(reportItem(r, { askOnly: true })); });
+
+    var monday = mondayOf(todayIso());
+    $('weekLabel').textContent = '（' + fmtDay(monday) + 'からの週）';
+    var ws = $('weekReports'); clear(ws);
+    d.teams.forEach(function (t) {
+      var done = reports.some(function (r) { return r.team === t.name && r.week === monday; });
+      var b = el('button', { cls: 'rs ' + (done ? 'is-done' : 'is-missing'), attrs: { type: 'button' }, on: { click: function () { state.teamSel = t.name; switchTab('team'); } } }, [
+        el('span', { cls: 'rs-team', text: t.name }),
+        el('span', { cls: 'rs-state', text: done ? '✓ 報告済み' : '未報告' })
+      ]);
+      b.style.borderLeft = '8px solid ' + safeColor(t.color);
+      ws.appendChild(b);
+    });
+
     var grid = $('teamCards'); clear(grid);
     d.teams.forEach(function (t) {
       var ts = d.tasks.filter(function (x) { return x.team === t.name && x.status !== '中止'; });
@@ -568,6 +623,7 @@
       el('p', { text: 'リーダー：' + (t.leader || '未設定') }),
       t.role ? el('p', { text: t.role }) : null,
       el('div', { cls: 'actions' }, editable ? [
+        btn('＋ 今週の報告', 'btn-accent', function () { openForm('report', { team: t.name, week: mondayOf(todayIso()) }); }),
         btn('＋ タスク', 'btn-primary', function () { openForm('task', { team: t.name }); }),
         btn('＋ 予定', '', function () { openForm('schedule', { team: t.name }); }),
         btn('＋ お知らせ', '', function () { openForm('notice', { team: t.name }); })
@@ -581,6 +637,14 @@
       page.appendChild(el('h2', { cls: 'sec', text: 'お知らせ' }));
       var nl = el('ul', { cls: 'items' }); notices.forEach(function (n) { nl.appendChild(noticeItem(n, { hideTeam: true })); }); page.appendChild(nl);
     }
+
+    var reps = (d.reports || []).filter(function (r) { return r.team === t.name; });
+    page.appendChild(el('h2', { cls: 'sec', text: '週の報告' }));
+    var rl = el('ul', { cls: 'items' });
+    if (!reps.length) rl.appendChild(emptyLi(editable ? 'まだ報告がありません。「＋ 今週の報告」から書けます。' : 'まだ報告がありません。'));
+    reps.slice(0, state.showAllReports ? 50 : 3).forEach(function (r) { rl.appendChild(reportItem(r, { hideTeam: true })); });
+    page.appendChild(rl);
+    if (reps.length > 3) page.appendChild(el('div', { cls: 'actions' }, [btn(state.showAllReports ? '最新3件だけ表示' : '過去の報告をすべて表示（' + reps.length + '）', '', function () { state.showAllReports = !state.showAllReports; renderTeam(state.data); })]));
 
     page.appendChild(el('h2', { cls: 'sec' }, [document.createTextNode('未完了のタスク'), el('span', { cls: 'count', text: open.length })]));
     var tl = el('ul', { cls: 'items' });
@@ -806,6 +870,15 @@
       { k: 'title', label: '見出し', type: 'text', req: true, max: 120 },
       { k: 'body', label: '本文', type: 'textarea', max: 2000 },
       { k: 'visible', label: 'ボードに表示する（外すと非表示）', type: 'check', def: true }
+    ] },
+    report: { title: '週の報告', fields: [
+      { k: 'team', label: 'チーム', type: 'team' },
+      { k: 'week', label: '週（その週の月曜日の日付）', type: 'date', req: true },
+      { k: 'done', label: '進んだこと', type: 'textarea', max: 1000 },
+      { k: 'next', label: '次にやること', type: 'textarea', max: 1000 },
+      { k: 'ask', label: '相談・困りごと（主催・他チームに相談したいこと、決めてほしいこと）', type: 'textarea', max: 1000 },
+      { k: 'status', label: '相談の対応状況', type: 'select', opts: ASK_STATUS, def: 'なし' },
+      { k: 'reply', label: '対応メモ（返事・決まったこと）', type: 'textarea', max: 1000 }
     ] }
   };
 
