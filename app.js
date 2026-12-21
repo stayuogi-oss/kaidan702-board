@@ -23,7 +23,8 @@
     teamSel: '', showDone: false, matTeam: '',
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
     gate: false, viewMem: '',
-    schView: 'cal', calMonth: '', calDay: '', showAllReports: false
+    schView: 'cal', calMonth: '', calDay: '', showAllReports: false,
+    handout: { all: true, teams: {}, withPass: true }, previewOpen: false, hashDone: false
   };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -188,7 +189,25 @@
       if (force) toast('最新の情報に更新しました');
     }, function (msg) { state.loading = false; setBusy(false); loadFailed(msg); });
   }
-  function applyData(d) { state.data = d; state.fetchedAt = Date.now(); renderAll(); }
+  function applyData(d) {
+    state.data = d; state.fetchedAt = Date.now(); renderAll();
+    if (!state.hashDone) { state.hashDone = true; applyHash(); }
+  }
+
+  /** QRコードなどから「…/#team=チーム名」「…/#tab=schedule」で開いたとき */
+  function applyHash() {
+    var h = String(location.hash || '').replace(/^#/, ''), params = {};
+    h.split('&').forEach(function (kv) {
+      var i = kv.indexOf('=');
+      if (i > 0) { try { params[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); } catch (e) { /* 壊れたリンクは無視 */ } }
+    });
+    if (params.team && state.data.teams.some(function (t) { return t.name === params.team; })) {
+      state.teamSel = params.team;
+      switchTab('team');
+    } else if (params.tab && /^(home|schedule|team|dist|materials)$/.test(params.tab)) {
+      switchTab(params.tab);
+    }
+  }
   function loadFailed(msg) {
     if (state.data) showNotice('更新できませんでした。' + clock(new Date(state.fetchedAt)) + ' 時点の情報を表示しています。');
     else { $('statusText').textContent = state.gate ? '合言葉の入力待ち' : '取得できません'; showNotice(state.gate ? '' : (msg || '読み込みに失敗しました。「更新」を押してください。')); }
@@ -686,6 +705,7 @@
   }
 
   function renderMaterials(d) {
+    renderHandoutOpts(d);
     teamChipList($('matChips'), state.matTeam, true, function (v) { state.matTeam = v; renderMaterials(state.data); });
     var ul = $('matList'); clear(ul);
     var mats = d.materials.filter(function (m) { return !state.matTeam || m.team === state.matTeam; });
@@ -1032,6 +1052,187 @@
     p.appendChild(el('p', { cls: 'p-foot', text: '印刷 ' + (now.getMonth() + 1) + '/' + now.getDate() + ' ' + clock(now) + '　⚠＝期限・日付を過ぎて未完了' }));
   }
 
+  /* ===== 配布用シート（QRコード付き） ===== */
+  function boardBaseUrl() { return location.origin + location.pathname; }
+  function teamUrl(name) { return boardBaseUrl() + '#team=' + encodeURIComponent(name); }
+
+  /** QRコードをSVG要素として作る（外部サービス不使用） */
+  function qrSvg(text) {
+    var q = qrcode(0, 'M'); q.addData(text); q.make();
+    var n = q.getModuleCount(), m = 4, size = n + m * 2, NS = 'http://www.w3.org/2000/svg', d = '';
+    for (var r = 0; r < n; r++) for (var c = 0; c < n; c++) if (q.isDark(r, c)) d += 'M' + (c + m) + ' ' + (r + m) + 'h1v1h-1z';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 ' + size + ' ' + size);
+    svg.setAttribute('shape-rendering', 'crispEdges');
+    svg.setAttribute('role', 'img');
+    svg.setAttribute('aria-label', 'QRコード');
+    var bg = document.createElementNS(NS, 'rect');
+    bg.setAttribute('width', size); bg.setAttribute('height', size); bg.setAttribute('fill', '#fff');
+    var path = document.createElementNS(NS, 'path');
+    path.setAttribute('d', d); path.setAttribute('fill', '#000');
+    svg.appendChild(bg); svg.appendChild(path);
+    return svg;
+  }
+
+  function renderHandoutOpts(d) {
+    var box = $('handoutOpts'); clear(box);
+    var ho = state.handout;
+    function check(label, checked, onChange) {
+      var cb = el('input', { attrs: { type: 'checkbox' } }); cb.checked = checked;
+      cb.addEventListener('change', function () { onChange(cb.checked); });
+      return el('label', { cls: 'field-check' }, [cb, document.createTextNode(label)]);
+    }
+    var group = el('div', { cls: 'ho-group' }, [check('全体用（メンバー向け）', ho.all, function (v) { ho.all = v; })]);
+    d.teams.forEach(function (t) {
+      if (ho.teams[t.name] === undefined) ho.teams[t.name] = true;
+      group.appendChild(check('リーダー用：' + t.name, ho.teams[t.name], function (v) { ho.teams[t.name] = v; }));
+    });
+    box.appendChild(group);
+    if (isAdmin()) {
+      box.appendChild(check('合言葉を印刷する（事務局のみ。紙の扱いに注意）', ho.withPass, function (v) { ho.withPass = v; }));
+    } else {
+      box.appendChild(el('p', { cls: 'muted', text: '合言葉の欄は空欄（手書き用）になります。事務局としてログインすると、合言葉も印刷できます。' }));
+    }
+  }
+
+  function makeHandouts() {
+    if (!state.data) return;
+    var ho = state.handout;
+    var teams = state.data.teams.filter(function (t) { return ho.teams[t.name]; });
+    if (!ho.all && !teams.length) return toast('作るシートを選んでください', true);
+    if (isAdmin() && ho.withPass) {
+      var b = $('handoutBtn'); b.disabled = true;
+      call('getLeaderSecrets', [state.auth.token], function (r) {
+        b.disabled = false; buildHandouts(teams, r);
+      }, function (msg) {
+        b.disabled = false;
+        toast((msg || '合言葉を取得できませんでした') + '（合言葉は空欄で作ります）', true);
+        buildHandouts(teams, null);
+      });
+    } else buildHandouts(teams, null);
+  }
+
+  function lsHead(kind, d, now) {
+    var s = d.settings, diff = dayDiff(s.eventDate);
+    return el('div', { cls: 'ls-head' }, [
+      el('div', {}, [el('p', { cls: 'ls-kind', text: kind }), el('p', { cls: 'ls-event', text: s.eventName })]),
+      el('p', { cls: 'ls-date', text: (s.eventDate ? s.eventDate.replace(/-/g, '/') + ' ' + fmtDay(s.eventDate).replace(/^.*(\(.\))$/, '$1') : '') + (s.venue ? '\n' + s.venue : '') + (diff > 0 ? '\n本番まであと' + diff + '日' : '') })
+    ]);
+  }
+
+  function lsTable(head, rows) {
+    return el('table', { cls: 'ls-table' }, [
+      el('thead', {}, [el('tr', {}, head.map(function (h) { return el('th', { text: h }); }))]),
+      el('tbody', {}, rows.map(function (r) { return el('tr', { cls: r.late ? 'late' : '' }, r.cells.map(function (c) { return el('td', { text: c }); })); }))
+    ]);
+  }
+
+  function passLine(label, value) {
+    return el('p', {}, [el('b', { text: label + '：' }), value ? el('span', { cls: 'code', text: value }) : el('span', { cls: 'blank', text: '\u00a0' })]);
+  }
+
+  function upcomingSchedule(d, teamName, max) {
+    var list = d.schedule.filter(function (x) {
+      return !SCH_DONE[x.status] && (!teamName || x.team === teamName || x.team === d.allTeam);
+    });
+    return { rows: list.slice(0, max).map(function (x) {
+      return { late: isSchLate(x), cells: [(isSchLate(x) ? '⚠ ' : '') + fmtDay(x.date) + (x.start ? ' ' + x.start : ''), x.title, x.team, x.place || ''] };
+    }), rest: Math.max(0, list.length - max) };
+  }
+
+  function buildHandouts(teams, secrets) {
+    var d = state.data, now = new Date(), box = $('printSheet');
+    clear(box);
+    var stamp = '作成 ' + (now.getMonth() + 1) + '/' + now.getDate() + ' ' + clock(now) + ' 時点（最新の内容はボードで確認してください）';
+    var view = secrets ? secrets.view : '';
+    var passOf = function (name) {
+      if (!secrets) return '';
+      var t = secrets.teams.filter(function (x) { return x.name === name; })[0];
+      return t ? t.pass : '';
+    };
+
+    if (state.handout.all) {
+      var sch = upcomingSchedule(d, d.allTeam, 12);
+      box.appendChild(el('article', { cls: 'lsheet' }, [
+        lsHead('運営メンバー用シート', d, now),
+        el('div', { cls: 'ls-top' }, [
+          el('div', { cls: 'ls-qr' }, [qrSvg(boardBaseUrl()), el('p', { text: boardBaseUrl() })]),
+          el('div', { cls: 'ls-info' }, [
+            el('p', { text: 'スマホでQRコードを読み取ると、運営ボード（予定・タスク・お知らせ・資料）が開きます。' }),
+            el('div', { cls: 'ls-pass' }, [passLine('閲覧合言葉', view), el('p', { cls: 'ls-warn', text: '※ 合言葉は運営メンバー以外に教えないでください。' })])
+          ])
+        ]),
+        el('section', { cls: 'ls-section' }, [el('h3', { text: '見かた' }), el('ol', { cls: 'ls-steps' }, [
+          'QRコードを読み取り、閲覧合言葉を入れて「開く」。',
+          'ブラウザのメニューから「ホーム画面に追加」しておくと、次からすぐ開けます。',
+          '「ホーム」…相談・各チームの進み具合・期限が近いタスク・お知らせ',
+          '「予定表」…カレンダーと一覧で全体の流れを確認',
+          '「チーム」…チームごとのタスク・予定・週の報告'
+        ].map(function (t) { return el('li', { text: t }); }))]),
+        el('section', { cls: 'ls-section' }, [el('h3', { text: '全体の主な予定' }),
+          sch.rows.length ? lsTable(['日付', '内容', 'チーム', '場所'], sch.rows) : el('p', { text: '予定はまだありません。' }),
+          sch.rest ? el('p', { cls: 'ls-note', text: 'ほか ' + sch.rest + ' 件はボードの「予定表」で確認できます。' }) : null]),
+        d.settings.contact ? el('p', { cls: 'ls-note', text: '問い合わせ先：' + d.settings.contact }) : null,
+        el('p', { cls: 'ls-foot', text: stamp })
+      ]));
+    }
+
+    teams.forEach(function (t) {
+      var tasks = d.tasks.filter(function (x) { return x.team === t.name && TASK_OPEN[x.status]; });
+      var maxT = 10, sch = upcomingSchedule(d, t.name, 6);
+      var head = el('p', { cls: 'ls-team', text: t.name + '　リーダー用シート', color: t.color });
+      box.appendChild(el('article', { cls: 'lsheet' }, [
+        lsHead('リーダー専用（この紙は他の人に渡さないでください）', d, now),
+        head,
+        el('div', { cls: 'ls-top' }, [
+          el('div', { cls: 'ls-qr' }, [qrSvg(teamUrl(t.name)), el('p', { text: 'このQRコードで「' + t.name + '」のページが直接開きます' })]),
+          el('div', { cls: 'ls-info' }, [
+            el('p', {}, [el('b', { text: 'リーダー' }), document.createTextNode('：' + (t.leader || ''))]),
+            t.role ? el('p', {}, [el('b', { text: '役割' }), document.createTextNode('：' + t.role)]) : null,
+            el('div', { cls: 'ls-pass' }, [
+              passLine('閲覧合言葉', view),
+              passLine('チームの合言葉', passOf(t.name)),
+              el('p', { cls: 'ls-warn', text: '※ チームの合言葉で、このチームのタスク・予定・お知らせ・週の報告を編集できます。' })
+            ])
+          ])
+        ]),
+        el('section', { cls: 'ls-section' }, [el('h3', { text: 'リーダーの使いかた' }), el('ol', { cls: 'ls-steps' }, [
+          'QRコードを読み取り、閲覧合言葉を入れる（チームのページが開きます）。',
+          '右上の「リーダー」→ チームを選んで、チームの合言葉を入れる → 編集できるようになります。',
+          '毎週「＋ 今週の報告」で、進んだこと・次にやること・相談・困りごとを書く（相談はホームに一覧で出ます）。',
+          'タスクは終わったら「完了にする」。新しい仕事は「＋ タスク」、日程は「＋ 予定」で追加。',
+          '会議の議事録は「振り分け」に貼り付けると、チームごとのタスク候補になります。'
+        ].map(function (x) { return el('li', { text: x }); }))]),
+        el('section', { cls: 'ls-section' }, [el('h3', { text: '未完了のタスク（' + tasks.length + '件）' }),
+          tasks.length ? lsTable(['期限', 'タスク', '担当', '状態'], tasks.slice(0, maxT).map(function (x) {
+            return { late: isTaskLate(x), cells: [(isTaskLate(x) ? '⚠ ' : '') + (x.due ? fmtDay(x.due) : '—'), x.title, x.owner || '', x.status] };
+          })) : el('p', { text: '未完了のタスクはありません。' }),
+          tasks.length > maxT ? el('p', { cls: 'ls-note', text: 'ほか ' + (tasks.length - maxT) + ' 件はボードで確認できます。' }) : null]),
+        el('section', { cls: 'ls-section' }, [el('h3', { text: 'これからの予定（このチーム・全体）' }),
+          sch.rows.length ? lsTable(['日付', '内容', 'チーム', '場所'], sch.rows) : el('p', { text: '予定はまだありません。' }),
+          sch.rest ? el('p', { cls: 'ls-note', text: 'ほか ' + sch.rest + ' 件はボードの「予定表」で確認できます。' }) : null]),
+        el('p', { cls: 'ls-foot', text: stamp + '　⚠＝期限・日付を過ぎて未完了' })
+      ]));
+    });
+
+    box.classList.add('is-preview');
+    box.setAttribute('aria-hidden', 'false');
+    $('previewBar').hidden = false;
+    state.previewOpen = true;
+    document.body.style.overflow = 'hidden';
+    box.scrollTop = 0;
+  }
+
+  function closePreview() {
+    var box = $('printSheet');
+    box.classList.remove('is-preview');
+    box.setAttribute('aria-hidden', 'true');
+    clear(box);                       // 合言葉を画面に残さない
+    $('previewBar').hidden = true;
+    state.previewOpen = false;
+    document.body.style.overflow = '';
+  }
+
   /* ===== タブ ===== */
   function switchTab(name) {
     state.tab = name;
@@ -1061,7 +1262,10 @@
   $('distLoginBtn').addEventListener('click', function () { openLogin(); });
   $('modalClose').addEventListener('click', closeModal);
   $('modal').addEventListener('click', function (e) { if (e.target === $('modal')) closeModal(); });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    if (!$('modal').hidden) closeModal(); else if (state.previewOpen) closePreview();
+  });
   $('tglOpen').addEventListener('click', function () { state.schOpenOnly = !state.schOpenOnly; renderSchedule(state.data); });
   $('tglTasks').addEventListener('click', function () { state.schWithTasks = !state.schWithTasks; renderSchedule(state.data); });
   $('addSchBtn').addEventListener('click', function () {
@@ -1080,7 +1284,10 @@
     location.reload();
   });
   $('printBtn').addEventListener('click', function () { renderPrint(); window.print(); });
-  window.addEventListener('beforeprint', renderPrint);
+  window.addEventListener('beforeprint', function () { if (!state.previewOpen) renderPrint(); });
+  $('handoutBtn').addEventListener('click', makeHandouts);
+  $('previewPrint').addEventListener('click', function () { window.print(); });
+  $('previewClose').addEventListener('click', closePreview);
 
   // 画面を開いている間だけ自動更新（入力中のフォーム・振り分け候補は消えない）
   setInterval(function () {

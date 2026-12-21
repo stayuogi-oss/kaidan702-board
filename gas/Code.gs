@@ -158,7 +158,8 @@ const API_FUNCTIONS = {
   saveRecord: (a) => saveRecord(a[0], a[1], a[2]),
   setStatus: (a) => setStatus(a[0], a[1], a[2], a[3]),
   analyzeMinutes: (a) => analyzeMinutes(a[0], a[1]),
-  registerFromMinutes: (a) => registerFromMinutes(a[0], a[1])
+  registerFromMinutes: (a) => registerFromMinutes(a[0], a[1]),
+  getLeaderSecrets: (a) => getLeaderSecrets(a[0])
 };
 
 /** ブラウザで直接開いたとき用（データは返さない） */
@@ -399,6 +400,21 @@ function login(team, passcode) {
     const token = Utilities.getUuid();
     cache.put('KAIDAN_TOKEN_' + token, JSON.stringify({ role, team: teamName, epoch: tokenEpoch_() }), APP.TOKEN_SEC);
     return JSON.stringify({ ok: true, token, role, team: teamName });
+  });
+}
+
+/** 配布用シートに合言葉を印刷するため、事務局（管理者）だけに合言葉を返す */
+function getLeaderSecrets(token) {
+  return guard_(() => {
+    const auth = requireAuth_(token);
+    if (auth.role !== 'admin') throw userError_('合言葉の印刷は、事務局（管理者合言葉）でログインしたときだけできます。');
+    const ss = getSs_();
+    const v = readSettings_(ss)['閲覧合言葉'];
+    return JSON.stringify({
+      ok: true,
+      view: v ? String(v.d || '').trim() : '',
+      teams: loadTeams_(ss, true).map(t => ({ name: t.name, pass: t.pass }))
+    });
   });
 }
 
