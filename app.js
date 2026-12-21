@@ -24,7 +24,7 @@
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
     gate: false, viewMem: '',
     schView: 'cal', calMonth: '', calDay: '', showAllReports: false,
-    handout: { all: true, teams: {}, withPass: true }, previewOpen: false, hashDone: false
+    handout: { members: 10, perLeader: 1, teams: {}, withPass: true, cutLines: true }, previewOpen: false, hashDone: false
   };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -1082,14 +1082,25 @@
       cb.addEventListener('change', function () { onChange(cb.checked); });
       return el('label', { cls: 'field-check' }, [cb, document.createTextNode(label)]);
     }
-    var group = el('div', { cls: 'ho-group' }, [check('全体用（メンバー向け）', ho.all, function (v) { ho.all = v; })]);
+    function count(label, value, max, onChange) {
+      var sel = el('select', {});
+      for (var i = 0; i <= max; i++) sel.appendChild(el('option', { text: i + '枚', attrs: { value: String(i) } }));
+      sel.value = String(value);
+      sel.addEventListener('change', function () { onChange(Number(sel.value)); });
+      return el('label', { cls: 'field ho-count' }, [el('span', { text: label }), sel]);
+    }
+    box.appendChild(count('メンバー用カード（見るだけ）', ho.members, 50, function (v) { ho.members = v; }));
+    box.appendChild(count('リーダー用カード（1チームあたり）', ho.perLeader, 10, function (v) { ho.perLeader = v; }));
+    var group = el('div', { cls: 'ho-group' });
     d.teams.forEach(function (t) {
       if (ho.teams[t.name] === undefined) ho.teams[t.name] = true;
-      group.appendChild(check('リーダー用：' + t.name, ho.teams[t.name], function (v) { ho.teams[t.name] = v; }));
+      group.appendChild(check(t.name, ho.teams[t.name], function (v) { ho.teams[t.name] = v; }));
     });
+    box.appendChild(el('p', { cls: 'muted', text: 'リーダー用カードを作るチーム：' }));
     box.appendChild(group);
+    box.appendChild(check('切り取り線を付ける（普通紙に印刷するとき）', ho.cutLines, function (v) { ho.cutLines = v; }));
     if (isAdmin()) {
-      box.appendChild(check('合言葉を印刷する（事務局のみ。紙の扱いに注意）', ho.withPass, function (v) { ho.withPass = v; }));
+      box.appendChild(check('合言葉を印刷する（事務局のみ。カードの扱いに注意）', ho.withPass, function (v) { ho.withPass = v; }));
     } else {
       box.appendChild(el('p', { cls: 'muted', text: '合言葉の欄は空欄（手書き用）になります。事務局としてログインすると、合言葉も印刷できます。' }));
     }
@@ -1099,7 +1110,7 @@
     if (!state.data) return;
     var ho = state.handout;
     var teams = state.data.teams.filter(function (t) { return ho.teams[t.name]; });
-    if (!ho.all && !teams.length) return toast('作るシートを選んでください', true);
+    if (!ho.members && !(ho.perLeader && teams.length)) return toast('作るカードの枚数を選んでください', true);
     if (isAdmin() && ho.withPass) {
       var b = $('handoutBtn'); b.disabled = true;
       call('getLeaderSecrets', [state.auth.token], function (r) {
@@ -1112,112 +1123,71 @@
     } else buildHandouts(teams, null);
   }
 
-  function lsHead(kind, d, now) {
-    var s = d.settings, diff = dayDiff(s.eventDate);
-    return el('div', { cls: 'ls-head' }, [
-      el('div', {}, [el('p', { cls: 'ls-kind', text: kind }), el('p', { cls: 'ls-event', text: s.eventName })]),
-      el('p', { cls: 'ls-date', text: (s.eventDate ? s.eventDate.replace(/-/g, '/') + ' ' + fmtDay(s.eventDate).replace(/^.*(\(.\))$/, '$1') : '') + (s.venue ? '\n' + s.venue : '') + (diff > 0 ? '\n本番まであと' + diff + '日' : '') })
+  /** 名刺サイズ（91×55mm）のカード1枚 */
+  function nameCard(opts) {
+    var d = state.data, s = d.settings;
+    var band = el('div', { cls: 'nc-band', color: opts.color || null }, [
+      el('span', { cls: 'nc-event', text: s.eventName }),
+      el('span', { cls: 'nc-kind', text: opts.kind })
+    ]);
+    function passRow(label, value) {
+      return el('div', { cls: 'nc-pass' }, [el('b', { text: label }), value ? el('span', { cls: 'nc-code', text: value }) : el('span', { cls: 'nc-blank' })]);
+    }
+    var info = [el('p', { cls: 'nc-lead', text: opts.lead }), passRow('閲覧合言葉', opts.view)];
+    if (opts.leader) info.push(passRow('チームの合言葉（編集用）', opts.pass));
+    var foot = [s.eventDate ? s.eventDate.replace(/-/g, '.') + fmtDay(s.eventDate).replace(/^.*(\(.\))$/, '$1') : '', s.venue || ''].filter(Boolean).join('　');
+    return el('div', { cls: 'ncard' + (opts.leader ? ' is-leader' : '') }, [
+      band,
+      el('div', { cls: 'nc-body' }, [el('div', { cls: 'nc-qr' }, [qrSvg(opts.url)]), el('div', { cls: 'nc-info' }, info)]),
+      el('p', { cls: 'nc-foot', text: (foot ? foot + '　' : '') + opts.note })
     ]);
   }
 
-  function lsTable(head, rows) {
-    return el('table', { cls: 'ls-table' }, [
-      el('thead', {}, [el('tr', {}, head.map(function (h) { return el('th', { text: h }); }))]),
-      el('tbody', {}, rows.map(function (r) { return el('tr', { cls: r.late ? 'late' : '' }, r.cells.map(function (c) { return el('td', { text: c }); })); }))
-    ]);
-  }
-
-  function passLine(label, value) {
-    return el('p', {}, [el('b', { text: label + '：' }), value ? el('span', { cls: 'code', text: value }) : el('span', { cls: 'blank', text: '\u00a0' })]);
-  }
-
-  function upcomingSchedule(d, teamName, max) {
-    var list = d.schedule.filter(function (x) {
-      return !SCH_DONE[x.status] && (!teamName || x.team === teamName || x.team === d.allTeam);
-    });
-    return { rows: list.slice(0, max).map(function (x) {
-      return { late: isSchLate(x), cells: [(isSchLate(x) ? '⚠ ' : '') + fmtDay(x.date) + (x.start ? ' ' + x.start : ''), x.title, x.team, x.place || ''] };
-    }), rest: Math.max(0, list.length - max) };
+  /** 名刺用紙（A4・10面）に合わせ、プレビュー中だけ印刷の余白を0にする（CSSOMで追加・削除） */
+  var cardRule = { sheet: null, idx: -1 };
+  function setCardPageRule(on) {
+    try {
+      if (cardRule.sheet && cardRule.idx >= 0) { cardRule.sheet.deleteRule(cardRule.idx); cardRule.idx = -1; }
+      if (!on) return;
+      for (var i = 0; i < document.styleSheets.length; i++) {
+        var sh = document.styleSheets[i];
+        if (/style\.css/.test(sh.href || '')) {
+          cardRule.sheet = sh;
+          cardRule.idx = sh.insertRule('@page{size:A4 portrait;margin:0}', sh.cssRules.length);
+        }
+      }
+    } catch (e) { /* 余白は印刷画面で「なし」を選んでもらう */ }
   }
 
   function buildHandouts(teams, secrets) {
-    var d = state.data, now = new Date(), box = $('printSheet');
+    var d = state.data, ho = state.handout, box = $('printSheet');
     clear(box);
-    var stamp = '作成 ' + (now.getMonth() + 1) + '/' + now.getDate() + ' ' + clock(now) + ' 時点（最新の内容はボードで確認してください）';
     var view = secrets ? secrets.view : '';
     var passOf = function (name) {
       if (!secrets) return '';
       var t = secrets.teams.filter(function (x) { return x.name === name; })[0];
       return t ? t.pass : '';
     };
-
-    if (state.handout.all) {
-      var sch = upcomingSchedule(d, d.allTeam, 12);
-      box.appendChild(el('article', { cls: 'lsheet' }, [
-        lsHead('運営メンバー用シート', d, now),
-        el('div', { cls: 'ls-top' }, [
-          el('div', { cls: 'ls-qr' }, [qrSvg(boardBaseUrl()), el('p', { text: boardBaseUrl() })]),
-          el('div', { cls: 'ls-info' }, [
-            el('p', { text: 'スマホでQRコードを読み取ると、運営ボード（予定・タスク・お知らせ・資料）が開きます。' }),
-            el('div', { cls: 'ls-pass' }, [passLine('閲覧合言葉', view), el('p', { cls: 'ls-warn', text: '※ 合言葉は運営メンバー以外に教えないでください。' })])
-          ])
-        ]),
-        el('section', { cls: 'ls-section' }, [el('h3', { text: '見かた' }), el('ol', { cls: 'ls-steps' }, [
-          'QRコードを読み取り、閲覧合言葉を入れて「開く」。',
-          'ブラウザのメニューから「ホーム画面に追加」しておくと、次からすぐ開けます。',
-          '「ホーム」…相談・各チームの進み具合・期限が近いタスク・お知らせ',
-          '「予定表」…カレンダーと一覧で全体の流れを確認',
-          '「チーム」…チームごとのタスク・予定・週の報告'
-        ].map(function (t) { return el('li', { text: t }); }))]),
-        el('section', { cls: 'ls-section' }, [el('h3', { text: '全体の主な予定' }),
-          sch.rows.length ? lsTable(['日付', '内容', 'チーム', '場所'], sch.rows) : el('p', { text: '予定はまだありません。' }),
-          sch.rest ? el('p', { cls: 'ls-note', text: 'ほか ' + sch.rest + ' 件はボードの「予定表」で確認できます。' }) : null]),
-        d.settings.contact ? el('p', { cls: 'ls-note', text: '問い合わせ先：' + d.settings.contact }) : null,
-        el('p', { cls: 'ls-foot', text: stamp })
-      ]));
+    var cards = [];
+    for (var i = 0; i < ho.members; i++) {
+      cards.push(nameCard({ kind: 'メンバー用', url: boardBaseUrl(), view: view,
+        lead: 'スマホで読み取ると運営ボードが開きます。閲覧合言葉を入れて見てください。', note: '見るだけ用' }));
+    }
+    teams.forEach(function (t) {
+      for (var n = 0; n < ho.perLeader; n++) {
+        cards.push(nameCard({ kind: t.name + '　リーダー用', color: t.color, leader: true, url: teamUrl(t.name), view: view, pass: passOf(t.name),
+          lead: '読み取ると「' + t.name + '」のページが開きます。右上「リーダー」から編集できます。', note: '他の人に渡さないでください' }));
+      }
+    });
+    for (var p = 0; p < cards.length; p += 10) {
+      box.appendChild(el('article', { cls: 'card-page' + (ho.cutLines ? ' cut' : '') }, cards.slice(p, p + 10)));
     }
 
-    teams.forEach(function (t) {
-      var tasks = d.tasks.filter(function (x) { return x.team === t.name && TASK_OPEN[x.status]; });
-      var maxT = 10, sch = upcomingSchedule(d, t.name, 6);
-      var head = el('p', { cls: 'ls-team', text: t.name + '　リーダー用シート', color: t.color });
-      box.appendChild(el('article', { cls: 'lsheet' }, [
-        lsHead('リーダー専用（この紙は他の人に渡さないでください）', d, now),
-        head,
-        el('div', { cls: 'ls-top' }, [
-          el('div', { cls: 'ls-qr' }, [qrSvg(teamUrl(t.name)), el('p', { text: 'このQRコードで「' + t.name + '」のページが直接開きます' })]),
-          el('div', { cls: 'ls-info' }, [
-            el('p', {}, [el('b', { text: 'リーダー' }), document.createTextNode('：' + (t.leader || ''))]),
-            t.role ? el('p', {}, [el('b', { text: '役割' }), document.createTextNode('：' + t.role)]) : null,
-            el('div', { cls: 'ls-pass' }, [
-              passLine('閲覧合言葉', view),
-              passLine('チームの合言葉', passOf(t.name)),
-              el('p', { cls: 'ls-warn', text: '※ チームの合言葉で、このチームのタスク・予定・お知らせ・週の報告を編集できます。' })
-            ])
-          ])
-        ]),
-        el('section', { cls: 'ls-section' }, [el('h3', { text: 'リーダーの使いかた' }), el('ol', { cls: 'ls-steps' }, [
-          'QRコードを読み取り、閲覧合言葉を入れる（チームのページが開きます）。',
-          '右上の「リーダー」→ チームを選んで、チームの合言葉を入れる → 編集できるようになります。',
-          '毎週「＋ 今週の報告」で、進んだこと・次にやること・相談・困りごとを書く（相談はホームに一覧で出ます）。',
-          'タスクは終わったら「完了にする」。新しい仕事は「＋ タスク」、日程は「＋ 予定」で追加。',
-          '会議の議事録は「振り分け」に貼り付けると、チームごとのタスク候補になります。'
-        ].map(function (x) { return el('li', { text: x }); }))]),
-        el('section', { cls: 'ls-section' }, [el('h3', { text: '未完了のタスク（' + tasks.length + '件）' }),
-          tasks.length ? lsTable(['期限', 'タスク', '担当', '状態'], tasks.slice(0, maxT).map(function (x) {
-            return { late: isTaskLate(x), cells: [(isTaskLate(x) ? '⚠ ' : '') + (x.due ? fmtDay(x.due) : '—'), x.title, x.owner || '', x.status] };
-          })) : el('p', { text: '未完了のタスクはありません。' }),
-          tasks.length > maxT ? el('p', { cls: 'ls-note', text: 'ほか ' + (tasks.length - maxT) + ' 件はボードで確認できます。' }) : null]),
-        el('section', { cls: 'ls-section' }, [el('h3', { text: 'これからの予定（このチーム・全体）' }),
-          sch.rows.length ? lsTable(['日付', '内容', 'チーム', '場所'], sch.rows) : el('p', { text: '予定はまだありません。' }),
-          sch.rest ? el('p', { cls: 'ls-note', text: 'ほか ' + sch.rest + ' 件はボードの「予定表」で確認できます。' }) : null]),
-        el('p', { cls: 'ls-foot', text: stamp + '　⚠＝期限・日付を過ぎて未完了' })
-      ]));
-    });
-
+    setCardPageRule(true);
     box.classList.add('is-preview');
     box.setAttribute('aria-hidden', 'false');
     $('previewBar').hidden = false;
+    $('previewInfo').textContent = 'カード ' + cards.length + ' 枚（A4 ' + Math.ceil(cards.length / 10) + ' ページ）';
     state.previewOpen = true;
     document.body.style.overflow = 'hidden';
     box.scrollTop = 0;
@@ -1229,6 +1199,7 @@
     box.setAttribute('aria-hidden', 'true');
     clear(box);                       // 合言葉を画面に残さない
     $('previewBar').hidden = true;
+    setCardPageRule(false);
     state.previewOpen = false;
     document.body.style.overflow = '';
   }

@@ -110,10 +110,10 @@
 
     <section id="panel-materials" role="tabpanel" hidden>
       <section class="handout">
-        <h2 class="sec">配布用シート（QRコード付き）</h2>
-        <p class="muted">印刷するか「PDFで保存」して配れます。リーダー用のQRコードを読み取ると、そのチームのページが直接開きます。</p>
+        <h2 class="sec">配布用カード（名刺サイズ・QRコード付き）</h2>
+        <p class="muted">91×55mmのカードをA4に10枚並べて印刷します（市販の名刺用紙 A4・10面にも対応）。メンバー用は見るだけ、リーダー用のQRコードはそのチームのページが直接開きます。</p>
         <div id="handoutOpts"></div>
-        <div class="actions"><button id="handoutBtn" class="btn btn-accent" type="button">シートを作る（プレビュー）</button></div>
+        <div class="actions"><button id="handoutBtn" class="btn btn-accent" type="button">カードを作る（プレビュー）</button></div>
       </section>
       <h2 class="sec">資料</h2>
       <div id="matChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
@@ -140,7 +140,7 @@
 </div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <div id="previewBar" class="preview-bar" hidden>
-  <span>配布用シートのプレビュー</span>
+  <span id="previewInfo">配布用カードのプレビュー</span>
   <button id="previewPrint" class="btn btn-sm btn-accent" type="button">印刷・PDFで保存</button>
   <button id="previewClose" class="btn btn-sm" type="button">閉じる</button>
 </div>
