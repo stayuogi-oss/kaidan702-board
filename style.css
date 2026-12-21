@@ -118,6 +118,35 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .today-line::before,.today-line::after{content:"";flex:1;border-top:3px dashed var(--accent)}
 .kind-task{border-style:dashed}
 
+/* ===== カレンダー ===== */
+.cal-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 8px}
+.cal-title{margin:0;font-size:20px;font-weight:900;text-align:center;flex:1}
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:2px solid #111;border-left:2px solid #111}
+.cal-wd{padding:2px 0;text-align:center;font-size:13px;font-weight:900;background:#111;color:#fff;border-right:1px solid #444}
+.cal-wd.sun{color:#ff9aa8}
+.cal-wd.sat{color:#9cc2ff}
+.cal-day{display:flex;flex-direction:column;gap:2px;min-width:0;min-height:84px;padding:2px 2px 4px;border:0;border-right:2px solid #111;border-bottom:2px solid #111;background:#fff;text-align:left;font:inherit;color:inherit;overflow:hidden}
+.cal-num{align-self:flex-start;padding:0 4px;font-size:14px;font-weight:900;line-height:1.35;border-radius:999px}
+.cal-day.sun .cal-num{color:#c4001a}
+.cal-day.sat .cal-num{color:#0047ab}
+.cal-day.is-other{background:#eeeeee}
+.cal-day.is-other .cal-num{color:#777}
+.cal-day.is-today .cal-num{background:var(--accent);color:#fff}
+.cal-day.is-sel{outline:4px solid var(--now);outline-offset:-4px;position:relative;z-index:1}
+.cal-day.has-late{background:var(--late-bg)}
+.cal-ev{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;min-width:0;padding:0 3px;border-radius:3px;font-size:11px;font-weight:800;line-height:1.3;word-break:break-all;overflow:hidden}
+.cal-ev.is-task{background:#fff !important;color:#111 !important;border:1px solid #111;border-left-width:5px}
+.cal-ev.is-late{box-shadow:0 0 0 2px var(--late)}
+.cal-ev.is-done{opacity:.5;text-decoration:line-through}
+.cal-more{font-size:11px;font-weight:900;color:var(--ink-2);padding-left:2px}
+.cal-legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin:6px 0 0;font-size:13px;font-weight:700;color:var(--ink-2)}
+.cal-legend span::before{content:"";display:inline-block;width:14px;height:10px;margin-right:4px;vertical-align:middle;border:1px solid #111}
+.cal-legend .lg-sch::before{background:#555}
+.cal-legend .lg-task::before{background:#fff;border-left-width:5px}
+.cal-legend .lg-late::before{background:var(--late-bg);border-color:var(--late);border-width:2px}
+.cal-detail{margin-top:14px}
+@media (min-width:700px){.cal-day{min-height:110px}.cal-ev{font-size:12.5px}}
+
 /* ===== チームページ ===== */
 .team-head{border:3px solid #111;border-radius:12px;padding:12px 14px;border-left-width:14px;margin-bottom:6px}
 .team-head h2{margin:0;font-size:22px;font-weight:900}

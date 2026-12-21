@@ -62,12 +62,17 @@
     </section>
 
     <section id="panel-schedule" role="tabpanel" hidden>
+      <div class="seg view-seg" role="group" aria-label="表示の形">
+        <button type="button" data-view="cal" aria-pressed="false">カレンダー</button>
+        <button type="button" data-view="list" aria-pressed="true">一覧</button>
+      </div>
       <div id="schChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
       <div class="toggles">
         <button id="tglOpen" class="toggle" type="button" aria-pressed="true">未完了だけ</button>
         <button id="tglTasks" class="toggle" type="button" aria-pressed="true">タスクの期限も表示</button>
         <button id="addSchBtn" class="btn btn-sm btn-primary" type="button" hidden>＋ 予定を追加</button>
       </div>
+      <div id="schCal" hidden></div>
       <div id="schList"></div>
     </section>
 

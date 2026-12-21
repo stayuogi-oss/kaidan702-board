@@ -21,7 +21,8 @@
     schTeam: '', schOpenOnly: true, schWithTasks: true,
     teamSel: '', showDone: false, matTeam: '',
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
-    gate: false, viewMem: ''
+    gate: false, viewMem: '',
+    schView: 'cal', calMonth: '', calDay: ''
   };
   var $ = function (id) { return document.getElementById(id); };
 
@@ -420,6 +421,15 @@
       return (('0' + (a.time || '99:99')).slice(-5)) < (('0' + (b.time || '99:99')).slice(-5)) ? -1 : 1;
     });
 
+    Array.prototype.forEach.call(document.querySelectorAll('.view-seg button'), function (b) {
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-view') === state.schView));
+    });
+    var isCal = state.schView === 'cal';
+    $('schCal').hidden = !isCal;
+    $('schList').hidden = isCal;
+    if (isCal) { clear($('schList')); return renderCalendar(rows); }
+    clear($('schCal'));
+
     var box = $('schList'); clear(box);
     if (!rows.length) { box.appendChild(el('p', { cls: 'empty', text: '該当する予定はありません。' })); return; }
     var today = todayIso(), month = null, list = null, todayShown = false;
@@ -434,14 +444,109 @@
         todayShown = true;
         list.appendChild(el('li', { cls: 'today-line', text: '今日 ' + fmtDay(today) }));
       }
-      if (r.kind === 'sch') list.appendChild(schItem(r.obj));
-      else {
-        var li = taskItem(r.obj);
-        li.classList.add('kind-task');
-        li.firstChild.insertBefore(el('span', { cls: 'badge', text: 'タスク期限' }), li.firstChild.firstChild);
-        list.appendChild(li);
-      }
+      list.appendChild(rowItem(r));
     });
+  }
+
+  function rowItem(r) {
+    if (r.kind === 'sch') return schItem(r.obj);
+    var li = taskItem(r.obj);
+    li.classList.add('kind-task');
+    li.firstChild.insertBefore(el('span', { cls: 'badge', text: 'タスク期限' }), li.firstChild.firstChild);
+    return li;
+  }
+
+  /* ===== カレンダー表示 ===== */
+  function isoOf(dt) { return dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1) + '-' + pad(dt.getUTCDate()); }
+  function shiftMonth(ym, n) {
+    var p = ym.split('-'), dt = new Date(Date.UTC(+p[0], +p[1] - 1 + n, 1));
+    return dt.getUTCFullYear() + '-' + pad(dt.getUTCMonth() + 1);
+  }
+
+  function renderCalendar(rows) {
+    var box = $('schCal'); clear(box);
+    var today = todayIso();
+    if (!state.calMonth) state.calMonth = today.slice(0, 7);
+    if (!state.calDay) state.calDay = today;
+
+    var byDay = {}, undated = 0;
+    rows.forEach(function (r) {
+      if (!r.date) { undated++; return; }
+      (byDay[r.date] = byDay[r.date] || []).push(r);
+    });
+
+    // 月の切り替え
+    var p = state.calMonth.split('-');
+    var go = function (n) { return function () { state.calMonth = shiftMonth(state.calMonth, n); state.calDay = state.calMonth + '-01'; renderSchedule(state.data); }; };
+    box.appendChild(el('div', { cls: 'cal-nav' }, [
+      btn('‹ 前の月', '', go(-1)),
+      el('h2', { cls: 'cal-title', text: p[0] + '年' + (+p[1]) + '月' }),
+      btn('次の月 ›', '', go(1))
+    ]));
+    if (state.calMonth !== today.slice(0, 7)) {
+      box.appendChild(el('div', { cls: 'actions' }, [btn('今日に戻る', '', function () { state.calMonth = today.slice(0, 7); state.calDay = today; renderSchedule(state.data); })]));
+    }
+
+    // マス目（日曜はじまり・6週固定）
+    var grid = el('div', { cls: 'cal', attrs: { role: 'grid', 'aria-label': p[0] + '年' + (+p[1]) + '月のカレンダー' } });
+    WEEK.forEach(function (w, i) { grid.appendChild(el('div', { cls: 'cal-wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), text: w, attrs: { role: 'columnheader' } })); });
+    var first = new Date(Date.UTC(+p[0], +p[1] - 1, 1));
+    var start = new Date(first.getTime() - first.getUTCDay() * 864e5);
+    for (var i = 0; i < 42; i++) {
+      var dt = new Date(start.getTime() + i * 864e5), iso = isoOf(dt), list = byDay[iso] || [];
+      var wd = dt.getUTCDay();
+      var late = list.some(function (r) { return r.kind === 'sch' ? isSchLate(r.obj) : isTaskLate(r.obj); });
+      var cls = 'cal-day' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') +
+        (iso.slice(0, 7) !== state.calMonth ? ' is-other' : '') + (iso === today ? ' is-today' : '') +
+        (iso === state.calDay ? ' is-sel' : '') + (late ? ' has-late' : '');
+      var kids = [el('span', { cls: 'cal-num', text: dt.getUTCDate() })];
+      var max = 3;
+      list.slice(0, list.length > max ? max - 1 : max).forEach(function (r) { kids.push(calChip(r)); });
+      if (list.length > max) kids.push(el('span', { cls: 'cal-more', text: '＋' + (list.length - (max - 1)) + '件' }));
+      grid.appendChild(el('button', {
+        cls: cls,
+        attrs: { type: 'button', role: 'gridcell', 'aria-selected': String(iso === state.calDay), 'aria-label': fmtDay(iso) + (list.length ? '　' + list.length + '件' : '　なし') + (late ? '　期限切れあり' : '') },
+        on: { click: (function (d) { return function () { state.calDay = d; if (d.slice(0, 7) !== state.calMonth) state.calMonth = d.slice(0, 7); renderSchedule(state.data); }; })(iso) }
+      }, kids));
+    }
+    box.appendChild(grid);
+    box.appendChild(el('p', { cls: 'cal-legend' }, [
+      el('span', { cls: 'lg-sch', text: '予定（チームの色）' }),
+      el('span', { cls: 'lg-task', text: 'タスクの期限' }),
+      el('span', { cls: 'lg-late', text: '期限切れ・未完了' })
+    ]));
+    if (undated) box.appendChild(el('p', { cls: 'muted', text: '日付未定の予定が ' + undated + ' 件あります（「一覧」で確認できます）。' }));
+
+    // 選んだ日の中身
+    var dayList = byDay[state.calDay] || [];
+    var detail = el('section', { cls: 'cal-detail' }, [
+      el('h2', { cls: 'sec' }, [document.createTextNode(fmtDay(state.calDay) + ' の予定・タスク'), el('span', { cls: 'count', text: dayList.length })])
+    ]);
+    if (state.auth && editableTeams().length) {
+      var defTeam = state.schTeam || (state.auth.role === 'team' ? state.auth.team : '');
+      detail.appendChild(el('div', { cls: 'actions' }, [
+        btn('＋ この日に予定', 'btn-primary', function () { openForm('schedule', { team: defTeam, date: state.calDay }); }),
+        btn('＋ この日が期限のタスク', '', function () { openForm('task', { team: defTeam, due: state.calDay }); })
+      ]));
+    }
+    var ul = el('ul', { cls: 'items' }); ul.style.marginTop = '8px';
+    if (!dayList.length) ul.appendChild(emptyLi('この日の予定・タスクはありません。'));
+    dayList.forEach(function (r) { ul.appendChild(rowItem(r)); });
+    detail.appendChild(ul);
+    box.appendChild(detail);
+  }
+
+  function calChip(r) {
+    var o = r.obj, isTask = r.kind === 'task';
+    var late = isTask ? isTaskLate(o) : isSchLate(o);
+    var done = isTask ? !TASK_OPEN[o.status] : !!SCH_DONE[o.status];
+    var chip = el('span', {
+      cls: 'cal-ev' + (isTask ? ' is-task' : '') + (late ? ' is-late' : '') + (done ? ' is-done' : ''),
+      text: (isTask ? '' : (o.start ? o.start + ' ' : '')) + o.title,
+      color: isTask ? null : teamColor(o.team)
+    });
+    if (isTask) chip.style.borderLeftColor = safeColor(teamColor(o.team));
+    return chip;
   }
 
   function renderTeam(d) {
@@ -542,7 +647,7 @@
 
   function setDistMode(mode) {
     state.dist.mode = mode;
-    Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === mode)); });
+    Array.prototype.forEach.call(document.querySelectorAll('#panel-dist .seg button'), function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-mode') === mode)); });
     $('distSheet').hidden = mode !== 'sheet';
     $('distPaste').hidden = mode !== 'paste';
   }
@@ -886,9 +991,14 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('modal').hidden) closeModal(); });
   $('tglOpen').addEventListener('click', function () { state.schOpenOnly = !state.schOpenOnly; renderSchedule(state.data); });
   $('tglTasks').addEventListener('click', function () { state.schWithTasks = !state.schWithTasks; renderSchedule(state.data); });
-  $('addSchBtn').addEventListener('click', function () { openForm('schedule', { team: state.schTeam }); });
-  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+  $('addSchBtn').addEventListener('click', function () {
+    openForm('schedule', { team: state.schTeam, date: state.schView === 'cal' ? state.calDay : '' });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('#panel-dist .seg button'), function (b) {
     b.addEventListener('click', function () { setDistMode(b.getAttribute('data-mode')); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('.view-seg button'), function (b) {
+    b.addEventListener('click', function () { state.schView = b.getAttribute('data-view'); renderSchedule(state.data); });
   });
   $('analyzeBtn').addEventListener('click', analyze);
   $('forgetViewBtn').addEventListener('click', function () {
