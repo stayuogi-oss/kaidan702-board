@@ -4,5 +4,5 @@
  * 例：https://script.google.com/macros/s/AKfycb.................../exec
  */
 window.KAIDAN_CONFIG = {
-  API_URL: 'https://script.google.com/macros/s/AKfycbzkHheh28cn1aOdcRh7Apl89BEOXN0Fd2mMjWM1NCtLfSbfrC2i-NxUrptz7K7qyKeA/exec'
+  API_URL: 'https://script.google.com/macros/s/AKfycbxGjdhwjm1_MtOp5W06VPRhEsaSSk4z2P3tFhQwqfGS03-0fwybpcdms-cVwykWq8r7/exec'
 };
