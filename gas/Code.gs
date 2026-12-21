@@ -793,7 +793,12 @@ function cleanTitle_(s, owner, due) {
  *  シート読み書きヘルパー
  * ============================================================ */
 function getSs_() {
-  return APP.SPREADSHEET_ID ? SpreadsheetApp.openById(APP.SPREADSHEET_ID) : SpreadsheetApp.getActiveSpreadsheet();
+  if (APP.SPREADSHEET_ID) return SpreadsheetApp.openById(APP.SPREADSHEET_ID);
+  const active = SpreadsheetApp.getActiveSpreadsheet();
+  if (active) return active;
+  const saved = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+  if (saved) return SpreadsheetApp.openById(saved);
+  throw userError_('スプレッドシートが見つかりません。スプレッドシートの「拡張機能」→「Apps Script」から開いたプロジェクトにコードを入れるか、Code.gs 冒頭の SPREADSHEET_ID にスプレッドシートのIDを入れてください。', 'SETUP');
 }
 
 function tzOf_(ss) {
@@ -1186,6 +1191,8 @@ function onEdit(e) {
 function setupSampleData() {
   assertOwner_();
   const ss = getSs_();
+  // Webアプリからも同じスプレッドシートを確実に開けるよう、IDを記録しておく
+  PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
   const now = new Date();
   const created = [], skipped = [];
   const d = (y, m, day) => new Date(y, m - 1, day);
