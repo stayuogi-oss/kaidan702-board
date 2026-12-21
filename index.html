@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https://script.google.com https://script.googleusercontent.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0d0d0f">
+<title>七〇二怪談2027 運営ボード</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app screen-only">
+  <header class="top">
+    <div class="top-row">
+      <div>
+        <p class="eyebrow">運営ボード</p>
+        <h1 id="eventName" class="event-name">七〇二怪談2027</h1>
+      </div>
+      <div class="top-actions">
+        <button id="loginBtn" class="btn-top ghost" type="button">リーダー</button>
+        <button id="refreshBtn" class="btn-top" type="button" aria-label="最新の情報に更新">↻ 更新</button>
+      </div>
+    </div>
+    <p id="eventMeta" class="event-meta"></p>
+  </header>
+  <div id="band" class="band">
+    <span class="band-label">全体ステータス</span>
+    <strong id="statusText" class="band-status">読み込み中…</strong>
+    <span id="countdown" class="countdown" hidden></span>
+  </div>
+  <div id="authBar" class="authbar" hidden>
+    <span id="authText"></span>
+    <button id="logoutBtn" type="button">ログアウト</button>
+  </div>
+  <section id="emergency" class="emergency" role="alert" hidden>
+    <p class="emg-label">運営からのお知らせ</p>
+    <p id="emergencyText" class="emg-text"></p>
+  </section>
+  <div id="notice" class="notice" role="status" hidden></div>
+
+  <nav class="tabs" role="tablist" aria-label="表示の切り替え">
+    <button type="button" role="tab" data-tab="home" aria-selected="true">ホーム</button>
+    <button type="button" role="tab" data-tab="schedule" aria-selected="false" tabindex="-1">予定表</button>
+    <button type="button" role="tab" data-tab="team" aria-selected="false" tabindex="-1">チーム</button>
+    <button type="button" role="tab" data-tab="dist" aria-selected="false" tabindex="-1">振り分け</button>
+    <button type="button" role="tab" data-tab="materials" aria-selected="false" tabindex="-1">資料</button>
+  </nav>
+
+  <main>
+    <section id="panel-home" role="tabpanel">
+      <h2 class="sec">チームの進み具合</h2>
+      <div id="teamCards" class="team-grid"></div>
+      <h2 class="sec">期限切れ・7日以内のタスク <span id="urgentCount" class="count"></span></h2>
+      <ul id="urgentList" class="items"></ul>
+      <h2 class="sec">未完了の予定 <span id="openSchCount" class="count"></span></h2>
+      <ul id="openSchList" class="items"></ul>
+      <h2 class="sec">お知らせ</h2>
+      <ul id="homeNotices" class="items"></ul>
+    </section>
+
+    <section id="panel-schedule" role="tabpanel" hidden>
+      <div id="schChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
+      <div class="toggles">
+        <button id="tglOpen" class="toggle" type="button" aria-pressed="true">未完了だけ</button>
+        <button id="tglTasks" class="toggle" type="button" aria-pressed="true">タスクの期限も表示</button>
+        <button id="addSchBtn" class="btn btn-sm btn-primary" type="button" hidden>＋ 予定を追加</button>
+      </div>
+      <div id="schList"></div>
+    </section>
+
+    <section id="panel-team" role="tabpanel" hidden>
+      <div id="teamChips" class="chips" role="group" aria-label="チームを選ぶ"></div>
+      <div id="teamPage"></div>
+    </section>
+
+    <section id="panel-dist" role="tabpanel" hidden>
+      <p class="muted">議事録や資料の文章を1行ずつ読み取り、「■SNS・広報」のような見出し、行頭の【デザイン】などの印、キーワードからチームを自動で判定します。内容を確認・修正してから、タスクや予定として登録してください。「担当：佐藤」「@佐藤」「1/10まで」も読み取ります。</p>
+      <div id="distLogin" class="callout">
+        振り分けと登録には、リーダーまたは事務局のログインが必要です。
+        <div class="actions"><button id="distLoginBtn" class="btn btn-primary" type="button">リーダーとしてログイン</button></div>
+      </div>
+      <div class="seg" role="group" aria-label="読み込み元">
+        <button type="button" data-mode="sheet" aria-pressed="true">議事録シートから</button>
+        <button type="button" data-mode="paste" aria-pressed="false">文章を貼り付け</button>
+      </div>
+      <div id="distSheet">
+        <label class="field"><span>議事録を選ぶ</span><select id="minutesSel"></select></label>
+        <p class="muted">「議事録」シートの「内容」欄に、1つのセルへ改行して入力したものが選べます。</p>
+      </div>
+      <div id="distPaste" hidden>
+        <label class="field"><span>会議名・資料名</span><input id="pasteTitle" type="text" maxlength="80" placeholder="例：第3回 全体会議"></label>
+        <label class="field"><span>日付</span><input id="pasteDate" type="date"></label>
+        <label class="field"><span>文章</span><textarea id="pasteText" maxlength="20000" placeholder="■構成考案&#10;・語り手の候補を出す（担当：佐藤）1/10まで&#10;■SNS・広報&#10;・告知文の案を作る&#10;【デザイン】ポスターのラフを出す"></textarea></label>
+      </div>
+      <button id="analyzeBtn" class="btn btn-accent" type="button">振り分け候補を作る</button>
+      <div id="distResult"></div>
+    </section>
+
+    <section id="panel-materials" role="tabpanel" hidden>
+      <div id="matChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
+      <ul id="matList" class="items"></ul>
+      <div id="contactBox"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p id="fetchedAt"></p>
+    <button id="printBtn" class="btn btn-sm" type="button">未完了一覧を印刷</button>
+    <button id="forgetViewBtn" class="btn btn-sm" type="button">この端末の閲覧合言葉を消す</button>
+  </footer>
+</div>
+
+<div id="modal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h2 id="modalTitle"></h2>
+      <button id="modalClose" class="modal-close" type="button" aria-label="閉じる">×</button>
+    </div>
+    <form id="modalForm" novalidate></form>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<div id="printSheet" class="print-sheet" aria-hidden="true"></div>
+
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
