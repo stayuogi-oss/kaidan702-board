@@ -169,6 +169,11 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .team-head{border:3px solid #111;border-radius:12px;padding:12px 14px;border-left-width:14px;margin-bottom:6px}
 .team-head h2{margin:0;font-size:22px;font-weight:900}
 .team-head p{margin:2px 0 0;font-weight:700;color:var(--ink-2)}
+.team-role{font-size:15px}
+.team-info{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin:8px 0 0;font-size:15px}
+.team-info dt{font-weight:900}
+.team-info dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.req-arrow{font-weight:900;font-size:16px}
 
 /* ===== 振り分け ===== */
 .callout{border:3px solid #111;border-radius:12px;padding:12px;background:#fff8d6;margin:8px 0;font-weight:700}

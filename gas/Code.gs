@@ -48,7 +48,8 @@ const SH = {
   MINUTES: '議事録',
   NOTICES: 'お知らせ',
   MATERIALS: '資料リンク',
-  REPORTS: '週報'
+  REPORTS: '週報',
+  REQUESTS: 'お願い'
 };
 
 const ALL_TEAM = '全体';
@@ -61,33 +62,34 @@ const SCH_STATUS = ['予定', '進行中', '完了', '延期', '中止'];
 const IMPORTANCE = ['緊急', '重要', '通常'];
 const MINUTES_STATUS = ['未処理', '一部振り分け', '振り分け済'];
 const ASK_STATUS = ['なし', '未対応', '対応済み'];
+const REQ_STATUS = ['未対応', '対応中', '完了', '見送り'];
 /** 議事録の振り分けで「全体」と判定するキーワード */
 const ALL_KEYWORDS = ['長泉寺', '本堂', '住職', 'お寺', '予算', '会計', '全体会議', '反省会', '振り返り', '前日準備', '設営'];
 const PALETTE = ['#0047ab', '#6a1b9a', '#0b6b2e', '#c75000', '#8a4b00', '#006d77'];
 
 const DEFAULT_TEAMS = [
   {
-    name: '構成考案', role: 'スペシャルゲスト・怪談オーディション・当日の演目と進行（午前・午後の2部制、座談会）を考える',
+    name: '構成考案', role: 'イベントの中身を考えるチーム。座席・会場の配置、タイムスケジュール、第1部・第2部の構成、中休みの企画、出演者対応、オーディションなど、イベントの土台を担当。', members: '',
     aliases: '構成考案チーム,構成,構成チーム',
-    keywords: 'ゲスト,スペシャルゲスト,出演依頼,出演,出演者,怪談師,語り手,オーディション,審査,審査員,応募者,座談会,演目,演出,進行,進行表,台本,司会,順番,午前の部,午後の部,第1部,第2部,照明,音響,暗転,リハーサル,リハ,BGM,夜馬裕,オダギリダイキ',
+    keywords: 'ゲスト,スペシャルゲスト,出演依頼,出演,出演者,怪談師,語り手,オーディション,審査,審査員,応募者,座談会,演目,演出,進行,進行表,台本,司会,順番,午前の部,午後の部,第1部,第2部,照明,音響,暗転,リハーサル,リハ,BGM,夜馬裕,オダギリダイキ,座席,会場配置,配置,タイムスケジュール,中休み,出演者対応',
     color: '#0047ab'
   },
   {
-    name: 'SNS・広報', role: 'SNS発信・告知・チケット（予約・販売）・取材対応',
+    name: 'SNS・広報', role: 'イベントを外に知ってもらうチーム。Instagram・Xの更新、年間の投稿計画、出演者・出店者の紹介、チケット販売の告知、風鈴祭の紹介など。今年は早い段階から計画的に告知する。', members: '',
     aliases: 'SNS,広報,SNS広報,広報チーム',
-    keywords: '告知,告知文,投稿,X,Twitter,Instagram,インスタ,TikTok,YouTube,LINE,ハッシュタグ,拡散,宣伝,プレスリリース,取材,メディア,新聞,ラジオ,テレビ,掲示,ポスター掲示,チラシ配布,フォロワー,ストーリーズ,アカウント,チケット,予約,前売り,販売,申込フォーム',
+    keywords: '告知,告知文,投稿,X,Twitter,Instagram,インスタ,TikTok,YouTube,LINE,ハッシュタグ,拡散,宣伝,プレスリリース,取材,メディア,新聞,ラジオ,テレビ,掲示,ポスター掲示,チラシ配布,フォロワー,ストーリーズ,アカウント,チケット,予約,前売り,販売,申込フォーム,投稿計画,年間の投稿計画,風鈴祭,出演者紹介,出店者紹介',
     color: '#6a1b9a'
   },
   {
-    name: 'デザイン', role: 'メインビジュアル・ポスター・チラシ・チケット・パンフレット・会場装飾',
+    name: 'デザイン', role: 'イベントの見た目と世界観を作るチーム。ポスター・チラシ・チケット・グッズ・パンフレット・フォトスポットなど、七〇二怪談らしい雰囲気を大切にデザインを担当。', members: '',
     aliases: 'デザインチーム',
-    keywords: 'ロゴ,ポスター,チラシ,フライヤー,看板,案内看板,パンフ,パンフレット,イラスト,バナー,メインビジュアル,ビジュアル,グッズ,Tシャツ,ステッカー,入稿,印刷,装飾,配色,フォント,ラフ,チケットデザイン',
+    keywords: 'ロゴ,ポスター,チラシ,フライヤー,看板,案内看板,パンフ,パンフレット,イラスト,バナー,メインビジュアル,ビジュアル,グッズ,Tシャツ,ステッカー,入稿,印刷,装飾,配色,フォント,ラフ,チケットデザイン,フォトスポット,世界観',
     color: '#0b6b2e'
   },
   {
-    name: 'マルシェ・ボランティア', role: 'マルシェ出店者・ボランティアの募集と、当日の受付・誘導・シフト',
+    name: 'マルシェ・ボランティア', role: 'イベントを現場で支えるチーム。会場レイアウト、ボランティアの募集・対応、学校との連絡、出店者の選定・連絡などを担当。', members: '',
     aliases: 'マルシェ,ボランティア,マルシェボランティア',
-    keywords: 'マルシェ,出店,出店者,キッチンカー,物販,飲食,テント,ブース,配置図,ボランティア募集,当日スタッフ,スタッフ,シフト,説明会,受付,誘導,保険,保健所,ゴミ,駐車場,備品,募集要項',
+    keywords: 'マルシェ,出店,出店者,キッチンカー,物販,飲食,テント,ブース,配置図,ボランティア募集,当日スタッフ,スタッフ,シフト,説明会,受付,誘導,保険,保健所,ゴミ,駐車場,備品,募集要項,会場レイアウト,レイアウト,学校,ボランティア対応,出店者の選定',
     color: '#c75000'
   }
 ];
@@ -144,6 +146,19 @@ const KINDS = {
       status: { col: '対応', type: 'enum', list: ASK_STATUS, def: 'なし', label: '対応' },
       reply: { col: '対応メモ', type: 'text', max: 1000, label: '対応メモ' }
     }
+  },
+  request: {
+    sheet: SH.REQUESTS, prefix: 'Q', autoCreate: true,
+    ownerCol: '依頼元', teamCols: ['依頼元', '依頼先'], fixedCols: ['依頼元', '依頼先'],
+    headers: ['ID', '依頼元', '依頼先', '内容', '期限', '状態', '返事', '作成日時', '更新日時'],
+    fields: {
+      from: { col: '依頼元', type: 'team', label: 'お願いするチーム' },
+      to: { col: '依頼先', type: 'team', label: 'お願いされるチーム' },
+      title: { col: '内容', type: 'text', max: 300, required: true, label: 'お願いの内容' },
+      due: { col: '期限', type: 'date', label: '期限' },
+      status: { col: '状態', type: 'enum', list: REQ_STATUS, def: '未対応', label: '状態' },
+      reply: { col: '返事', type: 'text', max: 1000, label: '返事' }
+    }
   }
 };
 
@@ -159,7 +174,8 @@ const API_FUNCTIONS = {
   setStatus: (a) => setStatus(a[0], a[1], a[2], a[3]),
   analyzeMinutes: (a) => analyzeMinutes(a[0], a[1]),
   registerFromMinutes: (a) => registerFromMinutes(a[0], a[1]),
-  getLeaderSecrets: (a) => getLeaderSecrets(a[0])
+  getLeaderSecrets: (a) => getLeaderSecrets(a[0]),
+  saveTeamInfo: (a) => saveTeamInfo(a[0], a[1])
 };
 
 /** ブラウザで直接開いたとき用（データは返さない） */
@@ -357,11 +373,30 @@ function buildData_() {
     .sort((a, b) => cmp_(b.week || '', a.week || ''))
     .slice(0, 120);
 
+  const requests = readTable_(ss.getSheetByName(SH.REQUESTS)).map(r => {
+    const ms = toMs_(r.v['更新日時']);
+    return {
+      id: text_(r.d['ID'], 40),
+      from: teamOf_(r.d['依頼元'], teams),
+      to: teamOf_(r.d['依頼先'], teams),
+      title: text_(r.d['内容'], 300),
+      due: dateIso_(r.v['期限'], r.d['期限'], tz),
+      status: oneOf_(text_(r.d['状態'], 10), REQ_STATUS, '未対応'),
+      reply: text_(r.d['返事'], 1000),
+      updated: ms ? Utilities.formatDate(new Date(ms), tz, 'M/d H:mm') : ''
+    };
+  }).filter(x => x.title)
+    .sort((a, b) => cmp_(a.due || '9999', b.due || '9999'));
+
   return {
     ok: true,
     generatedAt: Date.now(),
     settings,
-    teams: teams.map(t => ({ name: t.name, leader: t.leader, role: t.role, color: t.color })),
+    teams: teams.map(t => ({
+      name: t.name, leader: t.leader, role: t.role, color: t.color,
+      treasurer: t.treasurer, scheduler: t.scheduler, members: t.members
+    })),
+    requests,
     allTeam: ALL_TEAM,
     adminLabel: ADMIN_LABEL,
     schedule, tasks, notices, materials, minutes, reports
@@ -400,6 +435,47 @@ function login(team, passcode) {
     const token = Utilities.getUuid();
     cache.put('KAIDAN_TOKEN_' + token, JSON.stringify({ role, team: teamName, epoch: tokenEpoch_() }), APP.TOKEN_SEC);
     return JSON.stringify({ ok: true, token, role, team: teamName });
+  });
+}
+
+/** チーム情報（リーダー・会計・スケジュール管理者・メンバー）の保存。そのチームのリーダーか事務局 */
+function saveTeamInfo(token, info) {
+  return guard_(() => {
+    const auth = requireAuth_(token);
+    info = info || {};
+    const ss = getSs_();
+    const teams = loadTeams_(ss, false);
+    const team = teamOf_(info.team, teams);
+    if (!teams.some(t => t.name === team)) throw userError_('チームの指定が正しくありません。');
+    assertTeam_(auth, team);
+    return withLock_(() => {
+      const sheet = ss.getSheetByName(SH.TEAMS);
+      if (!sheet) throw userError_('「チーム」シートがありません。');
+      ensureColumns_(sheet, ['リーダー', '会計', 'スケジュール管理者', 'メンバー']);
+      const hdr = headerMap_(sheet);
+      const row = readTable_(sheet).filter(r => String(r.d['チーム名']).trim() === team)[0];
+      if (!row) throw userError_('「チーム」シートに「' + team + '」の行がありません。');
+      updateRow_(sheet, hdr, row.row, {
+        'リーダー': neutralize_(text_(info.leader, 40)),
+        '会計': neutralize_(text_(info.treasurer, 40)),
+        'スケジュール管理者': neutralize_(text_(info.scheduler, 40)),
+        'メンバー': neutralize_(text_(info.members, 300))
+      });
+      touchLastUpdated_(ss, new Date());
+      invalidate_();
+      return JSON.stringify({ ok: true, message: '「' + team + '」の情報を保存しました', data: JSON.parse(buildAndCache_()) });
+    });
+  });
+}
+
+/** 足りない見出しを右端に追加する */
+function ensureColumns_(sheet, names) {
+  const hdr = headerMap_(sheet);
+  let col = sheet.getLastColumn();
+  names.forEach(n => {
+    if (hdr[n]) return;
+    col += 1;
+    sheet.getRange(1, col).setValue(n).setFontWeight('bold').setBackground('#111111').setFontColor('#ffffff');
   });
 }
 
@@ -448,6 +524,15 @@ function assertTeam_(auth, team) {
   }
 }
 
+/** 既存の行を編集できるか（お願いは依頼元・依頼先のどちらのリーダーでも可） */
+function assertRowTeam_(auth, def, sheet, hdr, row, teams) {
+  const cols = def.teamCols || ['チーム'];
+  const owners = cols.filter(c => hdr[c]).map(c => teamOf_(sheet.getRange(row, hdr[c]).getDisplayValue(), teams));
+  if (!owners.some(t => canEditTeam_(auth, t))) {
+    throw userError_('「' + owners.join('」「') + '」のリーダーか事務局だけが編集できます。');
+  }
+}
+
 function safeEq_(a, b) {
   a = String(a); b = String(b);
   if (a.length !== b.length) return false;
@@ -469,8 +554,11 @@ function saveRecord(token, kind, rec) {
     const teams = loadTeams_(ss, false);
     const id = text_(rec.id, 40);
     const values = cleanRecord_(kind, rec, teams, !!id);
-    if ('チーム' in values) assertTeam_(auth, values['チーム']);
+    const ownerCol = def.ownerCol || 'チーム';
+    if (!id || !def.fixedCols) { if (ownerCol in values) assertTeam_(auth, values[ownerCol]); }
+    if (id && def.fixedCols) def.fixedCols.forEach(c => { delete values[c]; });   // 依頼元・依頼先は後から変えない
     if (kind === 'report') normalizeReport_(values, !!id);
+    if (kind === 'request' && !id && values['依頼元'] === values['依頼先']) throw userError_('お願いするチームと、お願いされるチームが同じです。');
 
     return withLock_(() => {
       const sheet = dataSheet_(ss, def);
@@ -479,7 +567,7 @@ function saveRecord(token, kind, rec) {
       if (id) {
         row = findRowById_(sheet, hdr, id);
         if (!row) throw userError_('対象の行が見つかりません（シートで削除された可能性があります）。');
-        assertTeam_(auth, teamOf_(sheet.getRange(row, hdr['チーム']).getDisplayValue(), teams));
+        assertRowTeam_(auth, def, sheet, hdr, row, teams);
       }
       const now = new Date();
       if (hdr['更新日時']) values['更新日時'] = now;
@@ -511,7 +599,7 @@ function setStatus(token, kind, id, status) {
       const hdr = headerMap_(sheet);
       const row = findRowById_(sheet, hdr, text_(id, 40));
       if (!row) throw userError_('対象の行が見つかりません。');
-      assertTeam_(auth, teamOf_(sheet.getRange(row, hdr['チーム']).getDisplayValue(), teams));
+      assertRowTeam_(auth, def, sheet, hdr, row, teams);
       const now = new Date();
       const values = {};
       values[def.fields.status.col] = st;
@@ -914,17 +1002,19 @@ function loadTeams_(ss, withSecret) {
   const rows = readTable_(ss.getSheetByName(SH.TEAMS));
   const src = rows.length
     ? rows.map(r => ({
-        name: text_(r.d['チーム名'], 40), leader: text_(r.d['リーダー'], 40), role: text_(r.d['役割'], 200),
+        name: text_(r.d['チーム名'], 40), leader: text_(r.d['リーダー'], 40), role: text_(r.d['役割'], 300),
+        treasurer: text_(r.d['会計'], 40), scheduler: text_(r.d['スケジュール管理者'], 40), members: text_(r.d['メンバー'], 300),
         pass: String(r.d['合言葉'] || '').trim(), aliases: splitList_(r.d['呼び名']),
         keywords: splitList_(r.d['キーワード']), color: text_(r.d['色'], 10)
       }))
     : DEFAULT_TEAMS.map(t => ({
-        name: t.name, leader: '', role: t.role, pass: '',
+        name: t.name, leader: '', role: t.role, pass: '', treasurer: '', scheduler: '', members: t.members || '',
         aliases: splitList_(t.aliases), keywords: splitList_(t.keywords), color: t.color
       }));
   return src.filter(t => t.name && t.name !== ALL_TEAM).map((t, i) => {
     const o = {
       name: t.name, leader: t.leader, role: t.role,
+      treasurer: t.treasurer, scheduler: t.scheduler, members: t.members,
       color: /^#[0-9a-fA-F]{6}$/.test(t.color) ? t.color : PALETTE[i % PALETTE.length],
       aliases: t.aliases, keywords: t.keywords
     };
@@ -1172,6 +1262,7 @@ function onOpen() {
     .createMenu('運営ボード')
     .addItem('サンプルシートを作成', 'setupSampleData')
     .addItem('七〇二怪談2027の準備計画を入れる', 'loadEventPlan2027')
+    .addItem('チームの担当・メンバーを入れる（初回ミーティング）', 'loadTeamInfo2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
     .addItem('キャッシュをクリア', 'clearBoardCache')
     .addItem('全員のログインを解除', 'resetLogins')
@@ -1205,7 +1296,7 @@ function fillMissingIds() {
   assertOwner_();
   const ss = getSs_();
   let count = 0;
-  [[SH.TASKS, 'T'], [SH.SCHEDULE, 'S'], [SH.NOTICES, 'N'], [SH.MINUTES, 'M'], [SH.REPORTS, 'R']].forEach(p => {
+  [[SH.TASKS, 'T'], [SH.SCHEDULE, 'S'], [SH.NOTICES, 'N'], [SH.MINUTES, 'M'], [SH.REPORTS, 'R'], [SH.REQUESTS, 'Q']].forEach(p => {
     const sheet = ss.getSheetByName(p[0]);
     if (!sheet) return;
     const hdr = headerMap_(sheet);
@@ -1234,7 +1325,7 @@ function onEdit(e) {
   const now = new Date();
 
   try {
-    const prefixes = { [SH.TASKS]: 'T', [SH.SCHEDULE]: 'S', [SH.NOTICES]: 'N', [SH.MINUTES]: 'M', [SH.REPORTS]: 'R' };
+    const prefixes = { [SH.TASKS]: 'T', [SH.SCHEDULE]: 'S', [SH.NOTICES]: 'N', [SH.MINUTES]: 'M', [SH.REPORTS]: 'R', [SH.REQUESTS]: 'Q' };
     const prefix = prefixes[name];
     if (prefix && e.range.getLastRow() >= 2) {
       const hdr = headerMap_(sheet);
@@ -1305,8 +1396,8 @@ function setupSampleData() {
   }
 
   // 2. チーム
-  const tm = ensureSheet_(ss, SH.TEAMS, ['チーム名', 'リーダー', '役割', '合言葉', '呼び名', 'キーワード', '色'],
-    DEFAULT_TEAMS.map(t => [t.name, '（リーダー名）', t.role, t.name.slice(0, 2) + '-' + rnd(), t.aliases, t.keywords, t.color]),
+  const tm = ensureSheet_(ss, SH.TEAMS, ['チーム名', 'リーダー', '役割', '合言葉', '呼び名', 'キーワード', '色', '会計', 'スケジュール管理者', 'メンバー'],
+    DEFAULT_TEAMS.map(t => [t.name, '', t.role, t.name.slice(0, 2) + '-' + rnd(), t.aliases, t.keywords, t.color, '', '', t.members || '']),
     created, skipped);
   if (tm.created) {
     tm.sheet.setColumnWidth(1, 170);
@@ -1414,6 +1505,17 @@ function setupSampleData() {
     rp.sheet.getRange(2, 9, 500, 2).setNumberFormat('yyyy/MM/dd HH:mm');
     rp.sheet.getRange(2, 4, 500, 5).setWrap(true);
     [4, 5, 6, 8].forEach(c => rp.sheet.setColumnWidth(c, 260));
+  }
+
+  // 9. お願い（チーム間の依頼）
+  const rq = ensureSheet_(ss, SH.REQUESTS, KINDS.request.headers, [], created, skipped);
+  if (rq.created) {
+    rq.sheet.getRange(2, 2, 500, 2).setDataValidation(listRule_(teamList));
+    rq.sheet.getRange(2, 5, 500, 1).setNumberFormat('yyyy/MM/dd');
+    rq.sheet.getRange(2, 6, 500, 1).setDataValidation(listRule_(REQ_STATUS));
+    rq.sheet.getRange(2, 8, 500, 2).setNumberFormat('yyyy/MM/dd HH:mm');
+    rq.sheet.setColumnWidth(4, 320);
+    rq.sheet.setColumnWidth(7, 280);
   }
 
   ['シート1', 'Sheet1'].forEach(nm => {
@@ -1656,4 +1758,40 @@ function removeRows_(sheet, pred) {
   const rows = readTable_(sheet).filter(pred).map(r => r.row).sort((a, b) => b - a);
   rows.forEach(r => sheet.deleteRow(r));
   return rows.length;
+}
+
+/**
+ * メニュー「チームの担当・メンバーを入れる（初回ミーティング）」
+ *  ・「チーム」シートに 会計／スケジュール管理者／メンバー の列を追加
+ *  ・各チームの「役割」を初回ミーティング進行表の担当範囲に更新し、キーワードを追加
+ *  ・メンバーの名前はコードに入れない（GitHubで公開されるため）。シートかボードで入力する
+ *  ・「お願い」シートがなければ作る
+ *  （チーム名・合言葉・色・すでに入っているリーダー等は変えない）
+ */
+function loadTeamInfo2027() {
+  assertOwner_();
+  const ss = getSs_();
+  const sheet = ss.getSheetByName(SH.TEAMS);
+  if (!sheet) throw new Error('「チーム」シートがありません。先に「サンプルシートを作成」を実行してください。');
+  let done = 0;
+  withLock_(() => {
+    ensureColumns_(sheet, ['会計', 'スケジュール管理者', 'メンバー']);
+    const hdr = headerMap_(sheet);
+    readTable_(sheet).forEach(r => {
+      const def = DEFAULT_TEAMS.filter(t => t.name === String(r.d['チーム名']).trim())[0];
+      if (!def) return;
+      if (hdr['役割']) sheet.getRange(r.row, hdr['役割']).setValue(def.role);
+      if (hdr['メンバー'] && !String(r.d['メンバー'] || '').trim()) sheet.getRange(r.row, hdr['メンバー']).setValue(def.members || '');
+      if (hdr['リーダー'] && String(r.d['リーダー'] || '').trim() === '（リーダー名）') sheet.getRange(r.row, hdr['リーダー']).setValue('');
+      if (hdr['キーワード']) {
+        const merged = splitList_(r.d['キーワード']);
+        splitList_(def.keywords).forEach(k => { if (merged.indexOf(k) < 0) merged.push(k); });
+        sheet.getRange(r.row, hdr['キーワード']).setValue(merged.join(','));
+      }
+      done++;
+    });
+    dataSheet_(ss, KINDS.request);
+    invalidate_();
+  });
+  notify_(done + 'チームの担当範囲を入れ、「会計」「スケジュール管理者」「メンバー」の列を用意しました。\nメンバー・リーダー・会計・スケジュール管理者は、この「チーム」シートに直接入力するか、各リーダーがボードのチームページ「チーム情報を編集」から入力してください。\n（名前は公開されるGitHubのコードには入れていません）');
 }
