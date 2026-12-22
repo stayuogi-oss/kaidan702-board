@@ -1182,6 +1182,66 @@
     ] }
   };
 
+  /* ===== 日付の選択（大きなカレンダー） ===== */
+  function isoFromParts(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
+  function addDays(iso, n) {
+    var p = iso.split('-'), dt = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2]) + n * 864e5);
+    return isoFromParts(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  }
+  function monthEnd(iso, plus) {
+    var p = iso.split('-'), dt = new Date(Date.UTC(+p[0], +p[1] - 1 + plus + 1, 0));
+    return isoFromParts(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate());
+  }
+
+  /** 値は hidden の input に入る（フォームの送信は今までと同じ） */
+  function datePicker(value, allowEmpty) {
+    var input = el('input', { attrs: { type: 'hidden' } });
+    input.value = /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : '';
+    var view = (input.value || todayIso()).slice(0, 7);
+    var open = !input.value;           // 未設定なら最初から開いておく
+    var node = el('div', { cls: 'dp' });
+
+    function set(iso) { input.value = iso; if (iso) view = iso.slice(0, 7); open = false; render(); }
+    function render() {
+      clear(node);
+      var shown = input.value ? input.value.replace(/-/g, '/') + ' ' + fmtDay(input.value).replace(/^.*(\(.\))$/, '$1') : '未設定';
+      node.appendChild(el('button', { cls: 'dp-display' + (input.value ? '' : ' is-empty'), text: shown + (open ? '　▲' : '　▼ カレンダー'), attrs: { type: 'button', 'aria-expanded': String(open) },
+        on: { click: function () { open = !open; render(); } } }));
+      var t = todayIso();
+      var quick = [['今日', t], ['明日', addDays(t, 1)], ['1週間後', addDays(t, 7)], ['今月末', monthEnd(t, 0)], ['来月末', monthEnd(t, 1)]];
+      var qs = el('div', { cls: 'dp-quick' });
+      quick.forEach(function (q) { qs.appendChild(el('button', { cls: 'chip', text: q[0], attrs: { type: 'button' }, on: { click: function () { set(q[1]); } } })); });
+      if (allowEmpty && input.value) qs.appendChild(el('button', { cls: 'chip', text: '期限なし', attrs: { type: 'button' }, on: { click: function () { set(''); } } }));
+      node.appendChild(qs);
+      if (!open) return;
+
+      var p = view.split('-'), y = +p[0], m = +p[1];
+      var nav = el('div', { cls: 'dp-nav' }, [
+        el('button', { cls: 'btn btn-sm', text: '‹ 前の月', attrs: { type: 'button' }, on: { click: function () { view = shiftMonth(view, -1); render(); } } }),
+        el('strong', { text: y + '年' + m + '月' }),
+        el('button', { cls: 'btn btn-sm', text: '次の月 ›', attrs: { type: 'button' }, on: { click: function () { view = shiftMonth(view, 1); render(); } } })
+      ]);
+      node.appendChild(nav);
+      var grid = el('div', { cls: 'dp-grid', attrs: { role: 'grid', 'aria-label': y + '年' + m + '月' } });
+      WEEK.forEach(function (w, i) { grid.appendChild(el('span', { cls: 'dp-wd' + (i === 0 ? ' sun' : i === 6 ? ' sat' : ''), text: w })); });
+      var first = new Date(Date.UTC(y, m - 1, 1)).getUTCDay();
+      var days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      for (var i = 0; i < first; i++) grid.appendChild(el('span', { cls: 'dp-blank' }));
+      for (var d = 1; d <= days; d++) {
+        var iso = isoFromParts(y, m, d), wd = (first + d - 1) % 7;
+        grid.appendChild(el('button', {
+          cls: 'dp-day' + (wd === 0 ? ' sun' : wd === 6 ? ' sat' : '') + (iso === t ? ' is-today' : '') + (iso === input.value ? ' is-sel' : ''),
+          text: d,
+          attrs: { type: 'button', 'aria-label': fmtDay(iso), 'aria-pressed': String(iso === input.value) },
+          on: { click: (function (v) { return function () { set(v); }; })(iso) }
+        }));
+      }
+      node.appendChild(grid);
+    }
+    render();
+    return { node: node, input: input };
+  }
+
   var lastFocus = null;
   function openModal(title) {
     lastFocus = document.activeElement;
@@ -1232,6 +1292,12 @@
       } else if (f.type === 'yen') {
         input = el('input', { attrs: { type: 'text', inputmode: 'decimal', maxlength: '20', placeholder: '例：30000 / 3万' } });
         input.value = v === null || v === undefined ? '' : String(v);
+      } else if (f.type === 'date') {
+        // 大きなボタンで選べる独自のカレンダー（<label>で囲むとボタンが誤反応するので div にする）
+        var dp = datePicker(v, !f.req);
+        inputs[f.k] = dp.input;
+        form.appendChild(el('div', { cls: 'field' }, [el('span', { text: f.label + (f.req ? '（必須）' : '') }), dp.node]));
+        return;
       } else {
         input = el('input', { attrs: { type: f.type, maxlength: f.max ? String(f.max) : null } });
         input.value = f.type === 'time' && v ? ('0' + v).slice(-5) : v;

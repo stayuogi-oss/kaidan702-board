@@ -238,6 +238,23 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .footer{padding:10px 12px 30px;text-align:center;font-size:13px;color:var(--ink-2);font-weight:700}
 .footer p{margin:4px 0 8px}
 
+/* ===== 日付の選択（大きなカレンダー） ===== */
+.dp{display:block}
+.dp-display{width:100%;min-height:48px;padding:6px 12px;border:2px solid #111;border-radius:8px;background:#fff;text-align:left;font-size:18px;font-weight:900}
+.dp-display.is-empty{color:#555;font-weight:700}
+.dp-quick{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 0}
+.dp-quick .chip{min-height:40px;font-size:14px}
+.dp-nav{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:10px 0 6px}
+.dp-nav strong{font-size:18px}
+.dp-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.dp-wd{text-align:center;font-size:13px;font-weight:900;padding:2px 0}
+.dp-wd.sun{color:#c4001a}.dp-wd.sat{color:#0047ab}
+.dp-day{min-height:48px;border:2px solid #bbb;border-radius:8px;background:#fff;font-size:18px;font-weight:900}
+.dp-day.sun{color:#c4001a}.dp-day.sat{color:#0047ab}
+.dp-day.is-today{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+.dp-day.is-sel{background:#111;border-color:#111;color:#fff}
+.dp-day:active{background:#e6efff}
+
 /* ===== モーダル・トースト ===== */
 .modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center}
 .modal-box{width:100%;max-width:560px;max-height:92vh;overflow:auto;background:#fff;border-radius:16px 16px 0 0;padding:12px 16px 20px;border-top:6px solid var(--accent)}
