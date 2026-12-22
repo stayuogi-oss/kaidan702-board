@@ -446,7 +446,35 @@
     $('addSchBtn').hidden = !a;
   }
 
+  /** 全体スケジュール（月ごとのテーマ）のうち、その月にかかるもの */
+  function phasesFor(ym) {
+    return ((state.data && state.data.phases) || []).filter(function (p) { return p.from <= ym && ym <= (p.to || p.from); });
+  }
+  function phaseBox(ym, label) {
+    var list = phasesFor(ym);
+    if (!list.length) return null;
+    var box = el('section', { cls: 'phase' }, [el('p', { cls: 'phase-label', text: label })]);
+    list.forEach(function (p) {
+      box.appendChild(el('div', { cls: 'phase-item' }, [
+        el('h3', { text: (list.length > 1 || /日|旬|〜/.test(p.period) ? p.period.replace(/^\d{4}年/, '') + '　' : '') + p.theme }),
+        el('p', { cls: 'phase-meta', text: [p.deadline ? '目安：' + p.deadline : '', p.teams ? '主に動くチーム：' + p.teams : ''].filter(Boolean).join('　') }),
+        p.todo ? el('p', { cls: 'phase-todo', text: p.todo }) : null,
+        p.caution ? el('p', { cls: 'phase-caution', text: '確認・注意：' + p.caution }) : null
+      ]));
+    });
+    return box;
+  }
+
   function renderHome(d) {
+    var hp = $('homePhase'); clear(hp);
+    var nowYm = todayIso().slice(0, 7);
+    var pbHome = phaseBox(nowYm, '今月の目標（全体スケジュール）');
+    if (!pbHome) {
+      var next = (d.phases || []).filter(function (p) { return p.from > nowYm; })[0];
+      if (next) pbHome = phaseBox(next.from, '次の目標（全体スケジュール）');
+    }
+    if (pbHome) hp.appendChild(pbHome);
+
     var reports = d.reports || [];
     var asks = reports.filter(function (r) { return r.status === '未対応'; });
     $('askCount').textContent = asks.length;
@@ -584,6 +612,9 @@
       if (m !== month) {
         month = m;
         box.appendChild(el('div', { cls: 'month', text: m }));
+        if (r.date) phasesFor(r.date.slice(0, 7)).forEach(function (p) {
+          box.appendChild(el('p', { cls: 'month-theme', text: '全体スケジュール：' + p.theme + (p.deadline ? '（目安：' + p.deadline + '）' : '') }));
+        });
         list = el('ul', { cls: 'items' }); box.appendChild(list);
       }
       if (!todayShown && r.date && r.date >= today) {
@@ -632,6 +663,10 @@
     if (state.calMonth !== today.slice(0, 7)) {
       box.appendChild(el('div', { cls: 'actions' }, [btn('今日に戻る', '', function () { state.calMonth = today.slice(0, 7); state.calDay = today; renderSchedule(state.data); })]));
     }
+
+    // この月の全体スケジュール（テーマ・整えること）
+    var pb = phaseBox(state.calMonth, p[0] + '年' + (+p[1]) + '月の全体スケジュール');
+    if (pb) box.appendChild(pb);
 
     // マス目（日曜はじまり・6週固定）
     var grid = el('div', { cls: 'cal', attrs: { role: 'grid', 'aria-label': p[0] + '年' + (+p[1]) + '月のカレンダー' } });

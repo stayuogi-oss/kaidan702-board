@@ -50,7 +50,8 @@ const SH = {
   MATERIALS: '資料リンク',
   REPORTS: '週報',
   REQUESTS: 'お願い',
-  BUDGET: '予算'
+  BUDGET: '予算',
+  PHASES: '全体スケジュール'
 };
 
 const ALL_TEAM = '全体';
@@ -404,6 +405,23 @@ function buildData_() {
   }).filter(x => x.title)
     .sort((a, b) => cmp_(a.due || '9999', b.due || '9999'));
 
+  // 全体スケジュール（月ごとのテーマ）
+  const ym = (v, d) => {
+    if (isDate_(v)) return Utilities.formatDate(v, tz, 'yyyy-MM');
+    const m = String(d || '').normalize('NFKC').match(/(\d{4})\D(\d{1,2})/);
+    return m ? m[1] + '-' + pad2_(m[2]) : '';
+  };
+  const phases = readTable_(ss.getSheetByName(SH.PHASES)).map(r => ({
+    period: text_(r.d['時期'], 40),
+    from: ym(r.v['開始年月'], r.d['開始年月']),
+    to: ym(r.v['終了年月'], r.d['終了年月']) || ym(r.v['開始年月'], r.d['開始年月']),
+    theme: text_(r.d['テーマ・節目'], 80),
+    deadline: text_(r.d['目安の期限'], 40),
+    teams: text_(r.d['主に動くチーム'], 120),
+    todo: text_(r.d['この時期までに整えること'], 400),
+    caution: text_(r.d['確認・注意点'], 400)
+  })).filter(x => x.theme && x.from);
+
   const budget = readTable_(ss.getSheetByName(SH.BUDGET)).map(r => {
     const num = (k) => { const n = yen_(r.v[k]); return (n === null || n === '') ? null : n; };
     return {
@@ -428,6 +446,7 @@ function buildData_() {
     })),
     requests,
     budget,
+    phases,
     allTeam: ALL_TEAM,
     adminLabel: ADMIN_LABEL,
     schedule, tasks, notices, materials, minutes, reports
@@ -1571,6 +1590,9 @@ function setupSampleData() {
     rq.sheet.setColumnWidth(7, 280);
   }
 
+  // 全体スケジュール（月ごとのテーマ）
+  if (!ss.getSheetByName(SH.PHASES) && writePhases_(ss)) created.push(SH.PHASES);
+
   // 10. 予算
   const bg = ensureSheet_(ss, SH.BUDGET, KINDS.budget.headers, budgetCandidateRows_(now), created, skipped);
   if (bg.created) {
@@ -1632,6 +1654,7 @@ function planData_() {
     venue: d.venue || '',
     eventDate: d.eventDate || null,
     schedule: d.schedule || [],
+    phases: d.phases || [],
     candidates: d.candidates || [],
     notices: d.notices || []
   };
@@ -1702,7 +1725,7 @@ function loadEventPlan2027() {
       return OLD_SAMPLE_SCHEDULE.indexOf(String(r.d['内容']).trim()) >= 0 ||
         note.indexOf(OLD_PLAN_MARK) === 0 || (note.indexOf(PLAN_MARK) === 0 && (st === '予定' || st === '完了'));
     });
-    const planNoticeTitles = planData_().notices.map(p => p[2]).concat(['七〇二怪談2027 開催概要', '今年度は各チームのリーダーが中心になって進めます']);
+    const planNoticeTitles = planData_().notices.map(p => p[2]).concat(['七〇二怪談2027 開催概要', '今年度は各チームのリーダーが中心になって進めます', '全体スケジュール（月ごとの目標）']);
     removeRows_(ss.getSheetByName(SH.NOTICES), r =>
       OLD_SAMPLE_NOTICES.concat(planNoticeTitles).indexOf(String(r.d['見出し']).trim()) >= 0);
     removeRows_(ss.getSheetByName(SH.MINUTES), r => r.d['メモ'] === 'サンプル');
@@ -1746,6 +1769,7 @@ function loadEventPlan2027() {
 
     dataSheet_(ss, KINDS.report);
     dataSheet_(ss, KINDS.request);
+    writePhases_(ss);
     touchLastUpdated_(ss, now);
     invalidate_();
     return { nS: sch.length, nT: tasks.length, nN: notices.length };
@@ -1763,6 +1787,24 @@ function refreshTaskStatusRule_(ss) {
   if (!hdr['状態']) return;
   const rows = Math.max(sheet.getMaxRows() - 1, 1);
   sheet.getRange(2, hdr['状態'], rows, 1).setDataValidation(listRule_(TASK_STATUS));
+}
+
+const PHASE_HEADERS = ['時期', '開始年月', '終了年月', 'テーマ・節目', '目安の期限', '主に動くチーム', 'この時期までに整えること', '確認・注意点'];
+
+/** 「全体スケジュール」シート（月ごとのテーマ）を PlanData.gs の内容で書き直す */
+function writePhases_(ss) {
+  const phases = planData_().phases;
+  if (!phases.length) return 0;
+  let sheet = ss.getSheetByName(SH.PHASES);
+  if (!sheet) sheet = ss.insertSheet(SH.PHASES);
+  sheet.clear();
+  sheet.getRange(1, 1, phases.length + 1, 3).setNumberFormat('@');   // 「2027-01」を日付に変えない
+  sheet.getRange(1, 1, phases.length + 1, PHASE_HEADERS.length).setValues([PHASE_HEADERS].concat(phases.map(p => p.slice(0, 8))));
+  sheet.getRange(1, 1, 1, PHASE_HEADERS.length).setFontWeight('bold').setBackground('#111111').setFontColor('#ffffff');
+  sheet.setFrozenRows(1);
+  sheet.getRange(2, 4, phases.length, 5).setWrap(true);
+  [4, 7, 8].forEach(c => sheet.setColumnWidth(c, 300));
+  return phases.length;
 }
 
 function setSetting_(ss, key, value, format) {

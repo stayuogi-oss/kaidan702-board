@@ -121,6 +121,16 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .today-line::before,.today-line::after{content:"";flex:1;border-top:3px dashed var(--accent)}
 .kind-task{border-style:dashed}
 
+/* ===== 全体スケジュール（月ごとのテーマ） ===== */
+.phase{margin:0 0 10px;padding:8px 12px;border:3px solid #111;border-left:10px solid var(--accent);border-radius:12px;background:#fffaf2}
+.phase-label{margin:0;font-size:13px;font-weight:900;color:var(--accent)}
+.phase-item + .phase-item{margin-top:8px;padding-top:8px;border-top:2px dashed #bbb}
+.phase-item h3{margin:2px 0 0;font-size:19px;font-weight:900;line-height:1.35}
+.phase-meta{margin:2px 0 0;font-size:13px;font-weight:800;color:var(--ink-2)}
+.phase-todo{margin:4px 0 0;font-size:15px}
+.phase-caution{margin:4px 0 0;font-size:13px;font-weight:700;color:#8a0014}
+.month-theme{margin:2px 0 6px;font-size:14px;font-weight:800;color:var(--accent)}
+
 /* ===== カレンダー ===== */
 .cal-nav{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:4px 0 8px}
 .cal-title{margin:0;font-size:20px;font-weight:900;text-align:center;flex:1}
