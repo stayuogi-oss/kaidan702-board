@@ -267,13 +267,21 @@
         btn('編集', '', function () { openForm('task', t); })
       ]);
     }
-    return el('li', { cls: cls }, [
+    return stripe(el('li', { cls: cls }, [
       head,
       el('p', { cls: 'item-title', text: t.title }),
       meta.length ? el('p', { cls: 'item-meta', text: meta.join('　') }) : null,
       t.memo && opts.showMemo ? el('p', { cls: 'item-body', text: t.memo }) : null,
       actions
-    ]);
+    ]), t.team);
+  }
+
+  /** 一覧の項目の左端をチームの色にする */
+  function stripe(li, team) {
+    li.style.borderLeftWidth = '10px';
+    li.style.borderLeftStyle = 'solid';
+    li.style.borderLeftColor = safeColor(teamColor(team));
+    return li;
   }
 
   function schItem(s, opts) {
@@ -288,7 +296,7 @@
         btn('編集', '', function () { openForm('schedule', s); })
       ]);
     }
-    return el('li', { cls: cls }, [
+    return stripe(el('li', { cls: cls }, [
       el('div', { cls: 'sch' }, [
         el('div', { cls: 'sch-date' }, [el('span', { cls: 'sch-day', text: fmtDay(s.date) }), time ? el('span', { cls: 'sch-time', text: time }) : null]),
         el('div', {}, [
@@ -301,7 +309,7 @@
           actions
         ])
       ])
-    ]);
+    ]), s.team);
   }
 
   function noticeItem(n, opts) {
@@ -468,7 +476,17 @@
     d.teams.forEach(function (t) { opts.push({ v: t.name, label: t.name }); });
     if (includeAll) opts.push({ v: d.allTeam, label: d.allTeam });
     opts.forEach(function (o) {
-      container.appendChild(el('button', { cls: 'chip', text: o.label, attrs: { type: 'button', 'aria-pressed': String(current === o.v) }, on: { click: function () { onPick(o.v); } } }));
+      var on = current === o.v;
+      var chip = el('button', { cls: 'chip', attrs: { type: 'button', 'aria-pressed': String(on) }, on: { click: function () { onPick(o.v); } } });
+      if (o.v) {
+        var c = safeColor(teamColor(o.v));
+        var dot = el('span', { cls: 'chip-dot' }); dot.style.background = c;
+        chip.appendChild(dot);
+        chip.style.borderColor = c;
+        if (on) { chip.style.background = c; chip.style.color = textOn(c); }
+      }
+      chip.appendChild(document.createTextNode(o.label));
+      container.appendChild(chip);
     });
   }
 

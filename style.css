@@ -71,6 +71,7 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .chips{display:flex;gap:6px;overflow-x:auto;padding:2px 2px 8px}
 .chip{flex:0 0 auto;min-height:42px;padding:2px 14px;border:2px solid #111;border-radius:999px;background:#fff;font-weight:800;font-size:15px;white-space:nowrap}
 .chip[aria-pressed="true"]{background:#111;color:#fff}
+.chip-dot{display:inline-block;width:12px;height:12px;margin-right:6px;border-radius:50%;border:2px solid #fff;box-shadow:0 0 0 1px #111;vertical-align:-1px}
 .toggles{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
 .toggle{min-height:40px;padding:2px 12px;border:2px solid #111;border-radius:8px;background:#fff;font-weight:800;font-size:14px}
 .toggle[aria-pressed="true"]{background:#111;color:#fff}
