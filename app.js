@@ -9,7 +9,7 @@
    * href は http/https のみ、style は検証済みの色だけ。
    * ------------------------------------------------------------ */
   var AUTO_REFRESH_MS = 60000;
-  var TASK_STATUS = ['未着手', '進行中', '保留', '完了', '中止'];
+  var TASK_STATUS = ['候補', '未着手', '進行中', '保留', '完了', '中止'];
   var TASK_OPEN = { '未着手': 1, '進行中': 1, '保留': 1 };
   var SCH_STATUS = ['予定', '進行中', '完了', '延期', '中止'];
   var SCH_DONE = { '完了': 1, '中止': 1 };
@@ -26,7 +26,7 @@
     teamSel: '', showDone: false, matTeam: '',
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
     gate: false, viewMem: '',
-    schView: 'cal', calMonth: '', calDay: '', showAllReports: false, showDoneReq: false, budgetTeam: '',
+    schView: 'cal', calMonth: '', calDay: '', showAllReports: false, showDoneReq: false, budgetTeam: '', showCands: false,
     handout: { members: 10, perLeader: 1, teams: {}, withPass: true, cutLines: true }, previewOpen: false, hashDone: false
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -235,7 +235,7 @@
   }
   function teamTag(name) { return el('span', { cls: 'team-tag', text: name || '未設定', color: teamColor(name) }); }
   function taskStatusBadge(s) {
-    var cls = { '未着手': 'b-open', '進行中': 'b-doing', '保留': 'b-hold', '完了': 'b-done', '中止': 'b-done' }[s] || 'b-open';
+    var cls = { '候補': 'b-cand', '未着手': 'b-open', '進行中': 'b-doing', '保留': 'b-hold', '完了': 'b-done', '中止': 'b-done' }[s] || 'b-open';
     return el('span', { cls: 'badge ' + cls, text: s });
   }
   function schStatusBadge(s) {
@@ -248,9 +248,10 @@
 
   function taskItem(t, opts) {
     opts = opts || {};
-    var late = isTaskLate(t), diff = dayDiff(t.due), done = !TASK_OPEN[t.status];
+    var late = isTaskLate(t), diff = dayDiff(t.due), done = t.status === '完了' || t.status === '中止';
     var cls = 'item' + (late ? ' is-late' : done ? ' is-done' : t.status === '進行中' ? ' is-doing' : '');
     var dueText = t.due ? '期限 ' + fmtDay(t.due) + (!done && diff >= 0 ? (diff === 0 ? '（今日）' : '（あと' + diff + '日）') : '') : '期限なし';
+    if (t.status === '候補') dueText = '';
     var head = el('div', { cls: 'item-head' }, [
       opts.hideTeam ? null : teamTag(t.team),
       taskStatusBadge(t.status),
@@ -260,9 +261,17 @@
     ]);
     var meta = [];
     if (t.owner) meta.push('担当：' + t.owner);
-    if (t.source) meta.push('出典：' + t.source);
+    if (t.source && t.status !== '候補') meta.push('出典：' + t.source);
+    if (t.status === '候補' && /／/.test(t.memo || '')) meta.push(String(t.memo).replace(/^分類：[^／]*／/, ''));
     var actions = null;
-    if (canEdit(t.team) && t.id) {
+    if (canEdit(t.team) && t.id && t.status === '候補') {
+      actions = el('div', { cls: 'actions' }, [
+        btn('採用する（担当・期限を決める）', 'btn-primary', function () {
+          openForm('task', Object.assign({}, t, { status: '未着手' }));
+        }),
+        btn('不要にする', '', function () { quickStatus('task', t.id, '中止'); })
+      ]);
+    } else if (canEdit(t.team) && t.id) {
       actions = el('div', { cls: 'actions' }, [
         done ? btn('未着手に戻す', '', function () { quickStatus('task', t.id, '未着手'); })
              : btn('✓ 完了にする', 'btn-primary', function () { quickStatus('task', t.id, '完了'); }),
@@ -466,7 +475,8 @@
 
     var grid = $('teamCards'); clear(grid);
     d.teams.forEach(function (t) {
-      var ts = d.tasks.filter(function (x) { return x.team === t.name && x.status !== '中止'; });
+      var ts = d.tasks.filter(function (x) { return x.team === t.name && x.status !== '中止' && x.status !== '候補'; });
+      var nCand = d.tasks.filter(function (x) { return x.team === t.name && x.status === '候補'; }).length;
       var done = ts.filter(function (x) { return x.status === '完了'; }).length;
       var late = ts.filter(isTaskLate).length;
       var pct = ts.length ? Math.round(done * 100 / ts.length) : 0;
@@ -476,6 +486,7 @@
         el('p', { cls: 'leader', text: 'リーダー：' + (t.leader || '未定') + (t.scheduler ? '　スケジュール：' + t.scheduler : '') }),
         el('div', { cls: 'stats' }, [
           el('span', { text: '未完了 ' + (ts.length - done) }),
+          nCand ? el('span', { text: '候補 ' + nCand }) : null,
           (function () {
             var s = sumBudget((d.budget || []).filter(function (b) { return b.team === t.name; }));
             return s.count - s.missing ? el('span', { text: '予算 ' + fmtRange(s.lo, s.hi) }) : null;
@@ -695,7 +706,8 @@
 
     var tasks = d.tasks.filter(function (x) { return x.team === t.name; });
     var open = tasks.filter(function (x) { return TASK_OPEN[x.status]; });
-    var closed = tasks.filter(function (x) { return !TASK_OPEN[x.status]; });
+    var closed = tasks.filter(function (x) { return x.status === '完了' || x.status === '中止'; });
+    var cands = tasks.filter(function (x) { return x.status === '候補'; });
     var editable = canEdit(t.name);
 
     var head = el('div', { cls: 'team-head' }, [
@@ -769,6 +781,29 @@
       if (state.showDone) {
         var cl = el('ul', { cls: 'items' }); cl.style.marginTop = '8px';
         closed.forEach(function (x) { cl.appendChild(taskItem(x, { hideTeam: true })); }); page.appendChild(cl);
+      }
+    }
+
+    // やること候補（期限・担当なし。話し合って採用する）
+    page.appendChild(el('h2', { cls: 'sec' }, [document.createTextNode('やること候補'), el('span', { cls: 'count', text: cands.length })]));
+    if (!cands.length) {
+      page.appendChild(el('ul', { cls: 'items' }, [emptyLi('候補はありません。')]));
+    } else {
+      page.appendChild(el('p', { cls: 'muted', text: 'チーム別年間計画の候補です。話し合って「やる」と決めたら' + (editable ? '「採用する」を押し、担当と期限を入れてください。' : '、リーダーが採用して担当と期限を入れます。') }));
+      page.appendChild(el('div', { cls: 'actions' }, [btn((state.showCands ? '候補を隠す' : '候補を見る') + '（' + cands.length + '件）', state.showCands ? '' : 'btn-primary', function () { state.showCands = !state.showCands; renderTeam(state.data); })]));
+      if (state.showCands) {
+        var groups = {}, order = [];
+        cands.forEach(function (x) {
+          var m = String(x.memo || '').match(/^分類：([^／\n]+)/), g = m ? m[1] : 'その他';
+          if (!groups[g]) { groups[g] = []; order.push(g); }
+          groups[g].push(x);
+        });
+        order.forEach(function (g) {
+          page.appendChild(el('h3', { cls: 'cand-group', text: g + '（' + groups[g].length + '）' }));
+          var cu = el('ul', { cls: 'items' });
+          groups[g].forEach(function (x) { cu.appendChild(taskItem(x, { hideTeam: true, cand: true })); });
+          page.appendChild(cu);
+        });
       }
     }
 

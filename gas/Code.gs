@@ -58,7 +58,7 @@ const ADMIN_LABEL = '事務局（全チーム）';
 const ALL_ALIASES = ['全体', '共通', '全員', '全チーム', '事務局', '運営', '全体共有', '連絡事項'];
 
 const EVENT_STATUS = ['予定通り', '変更あり', '中止・延期'];
-const TASK_STATUS = ['未着手', '進行中', '保留', '完了', '中止'];
+const TASK_STATUS = ['候補', '未着手', '進行中', '保留', '完了', '中止'];
 const SCH_STATUS = ['予定', '進行中', '完了', '延期', '中止'];
 const IMPORTANCE = ['緊急', '重要', '通常'];
 const MINUTES_STATUS = ['未処理', '一部振り分け', '振り分け済'];
@@ -1313,7 +1313,7 @@ function onOpen() {
   SpreadsheetApp.getUi()
     .createMenu('運営ボード')
     .addItem('サンプルシートを作成', 'setupSampleData')
-    .addItem('七〇二怪談2027の準備計画を入れる', 'loadEventPlan2027')
+    .addItem('全体スケジュールとやること候補を入れる（12/22版）', 'loadEventPlan2027')
     .addItem('チームの担当・メンバーを入れる（初回ミーティング）', 'loadTeamInfo2027')
     .addItem('予算の項目候補を入れる', 'loadBudgetCandidates2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
@@ -1436,7 +1436,7 @@ function setupSampleData() {
     ['問い合わせ先', '事務局（代表：〇〇）'],
     ['管理者合言葉', 'admin-' + rnd()],
     ['閲覧合言葉', 'view-' + rnd()],
-    ['会場', PLAN_VENUE]
+    ['会場', planData_().venue]
   ], created, skipped);
   if (st.created) {
     st.sheet.getRange('B3').setNumberFormat('yyyy/MM/dd');
@@ -1620,122 +1620,65 @@ function listRule_(list) {
 }
 
 /* ============================================================
- *  七〇二怪談2027 準備計画（2027年7月25日・長泉寺 本堂から逆算）
- *  ・日付はすべて「仮」。各チームで調整して書き換えてください。
- *  ・メニュー「七〇二怪談2027の準備計画を入れる」でサンプルと入れ替えられる。
+ *  七〇二怪談2027 全体スケジュール（12/22 キックオフ版）
+ *  データ本体は非公開の PlanData.gs（運営の内部資料のため GitHub には置かない）
+ *  ・節目は日付が「目安」。期間の終わりの日に置き、備考に目安と完了の基準を書く
+ *  ・やること候補は状態「候補」で入れる（期限・担当なし）。話し合って決まったら「採用」する
  * ============================================================ */
-const PLAN_VENUE = '久慈市 長泉寺 本堂';
-const PLAN_MARK = '準備計画';
+/** 計画データは非公開ファイル PlanData.gs（GitHubには置かない）から読む。なければ空 */
+function planData_() {
+  const d = (typeof PLAN_DATA !== 'undefined' && PLAN_DATA) ? PLAN_DATA : {};
+  return {
+    venue: d.venue || '',
+    eventDate: d.eventDate || null,
+    schedule: d.schedule || [],
+    candidates: d.candidates || [],
+    notices: d.notices || []
+  };
+}
+const PLAN_MARK = '全体スケジュール';          // 予定の備考の先頭に付ける印
+const CAND_MARK = 'やること候補';               // タスクの出典
+const OLD_PLAN_MARK = '準備計画';               // 以前の仮の計画（入れ替えで消す）
 
-// [月, 日, 開始, 終了, 内容, チーム, 場所, 備考]（年はすべて2027年）
-const PLAN_SCHEDULE = [
-  [1, 17, '19:00', '21:00', '第1回 全体会議（キックオフ・役割と進め方の確認）', '全体', '', ''],
-  [1, 31, '', '', '長泉寺さんへ開催日・本堂使用のご相談', '全体', '長泉寺', ''],
-  [2, 14, '19:00', '21:00', '第2回 全体会議', '全体', '', ''],
-  [2, 28, '', '', 'スペシャルゲスト出演確定', '構成考案', '', ''],
-  [2, 28, '', '', 'メインビジュアル決定', 'デザイン', '', ''],
-  [3, 1, '', '', 'SNS告知スタート・オーディション募集開始', 'SNS・広報', '', ''],
-  [3, 1, '', '', 'マルシェ出店者募集開始', 'マルシェ・ボランティア', '', ''],
-  [3, 14, '19:00', '21:00', '第3回 全体会議', '全体', '', ''],
-  [3, 31, '', '', 'ポスター・チラシ完成（配布・掲示開始）', 'デザイン', '', ''],
-  [4, 1, '', '', 'チケット予約・販売開始', 'SNS・広報', '', ''],
-  [4, 15, '', '', 'マルシェ出店者募集締切', 'マルシェ・ボランティア', '', ''],
-  [4, 30, '', '', 'オーディション応募締切', '構成考案', '', ''],
-  [5, 16, '19:00', '21:00', '第4回 全体会議', '全体', '', ''],
-  [5, 23, '', '', 'オーディション審査', '構成考案', '', ''],
-  [5, 31, '', '', 'オーディション結果発表（披露する3名決定）', 'SNS・広報', '', ''],
-  [6, 13, '', '', 'ボランティア説明会', 'マルシェ・ボランティア', '', ''],
-  [6, 20, '19:00', '21:00', '第5回 全体会議（当日運営の最終確認）', '全体', '', ''],
-  [7, 4, '', '', '進行表・台本 確定', '構成考案', '', ''],
-  [7, 11, '', '', '通しリハーサル', '構成考案', '長泉寺 本堂', ''],
-  [7, 24, '17:00', '20:00', '前日準備・会場設営', '全体', '長泉寺', ''],
-  [7, 25, '10:00', '12:00', '本番 第1部（午前の部）', '全体', '長泉寺 本堂', '最後に怪談師による座談会。時間は仮'],
-  [7, 25, '14:00', '16:00', '本番 第2部（午後の部）', '全体', '長泉寺 本堂', '時間は仮'],
-  [8, 8, '19:00', '21:00', '振り返り会（次回への引き継ぎ）', '全体', '', '']
-];
 
-// [チーム, タスク, 月, 日]（年は2027年）
-const PLAN_TASKS = [
-  ['全体', '長泉寺さんに開催日と本堂の使用についてご相談する', 1, 31],
-  ['全体', '予算案を作り、全体会議で共有する', 2, 14],
-  ['全体', '振り返り会で次回への引き継ぎ資料をまとめる', 8, 8],
 
-  ['構成考案', 'スペシャルゲストの候補を挙げ、出演を打診する', 1, 31],
-  ['構成考案', 'ゲストの出演条件（謝礼・交通・宿泊）をまとめる', 2, 14],
-  ['構成考案', 'オーディションの募集要項と審査基準を作る', 2, 20],
-  ['構成考案', 'オーディションの審査員と審査方法を決める', 4, 15],
-  ['構成考案', 'オーディションを審査し、披露する3名を選ぶ', 5, 23],
-  ['構成考案', '当日の進行表（午前の部・午後の部）を作る', 6, 20],
-  ['構成考案', '第1部の座談会のテーマと進行役を決める', 6, 27],
-  ['構成考案', '本堂の音響・照明・暗転を長泉寺さんと確認する', 6, 30],
 
-  ['SNS・広報', '公式SNSの準備と投稿ルールを決める', 2, 14],
-  ['SNS・広報', '告知スケジュール（3月〜7月）を作る', 2, 20],
-  ['SNS・広報', 'オーディション募集の告知を出す', 3, 1],
-  ['SNS・広報', 'チケットの予約・販売方法を決める', 3, 15],
-  ['SNS・広報', 'チケット予約・販売を始める', 4, 1],
-  ['SNS・広報', 'ゲストとオーディション通過者の紹介投稿をする', 6, 1],
-  ['SNS・広報', '地元の新聞・ラジオに取材をお願いする', 6, 15],
-
-  ['デザイン', 'ロゴ・メインビジュアルのラフを出す', 2, 10],
-  ['デザイン', 'メインビジュアルを決定する', 2, 28],
-  ['デザイン', 'SNS用の告知画像・バナーを作る', 2, 28],
-  ['デザイン', 'ポスター・チラシを作って入稿する', 3, 25],
-  ['デザイン', 'チケットと当日パンフレットを作る', 6, 30],
-  ['デザイン', '本堂・境内の装飾と案内看板を用意する', 7, 15],
-
-  ['マルシェ・ボランティア', '昨年の出店者に声をかける', 1, 31],
-  ['マルシェ・ボランティア', '出店者募集要項を作り、募集を始める', 3, 1],
-  ['マルシェ・ボランティア', '出店者を決めて配置図を作る', 4, 30],
-  ['マルシェ・ボランティア', 'ボランティア募集を始める', 5, 1],
-  ['マルシェ・ボランティア', '保険・保健所など必要な手続きを確認する', 5, 31],
-  ['マルシェ・ボランティア', 'ボランティア説明会を開く', 6, 13],
-  ['マルシェ・ボランティア', '当日のシフト表（受付・誘導・マルシェ）を作る', 7, 4]
-];
-
-// [チーム, 重要度, 見出し, 本文]
-const PLAN_NOTICES = [
-  ['全体', '重要', '今年度は各チームのリーダーが中心になって進めます',
-    '昨年度の反省から、今年度は各チームのリーダーが中心になって準備を進めます。\n毎週、チームのページから「週の報告」（進んだこと・次にやること・相談・困りごと）を書いてください。\n相談・困りごとはホームに一覧で表示されます。'],
-  ['全体', '通常', '七〇二怪談2027 開催概要',
-    '日時：2027年7月25日（日）午前の部・午後の部（各約2時間）\n会場：久慈市 長泉寺 本堂\n内容：スペシャルゲストによる怪談、オーディションを勝ち抜いた3名の怪談、第1部の最後に怪談師による座談会。マルシェも同時開催。']
-];
-
-// 以前のサンプルの見分け用
+// 以前のサンプル・仮の計画の見分け用
 const OLD_SAMPLE_SCHEDULE = ['第1回 全体会議', '会場の下見', '語り手候補リスト提出', '第2回 全体会議', 'メインビジュアル決定', '出店者募集 開始', 'SNS告知スタート', 'ポスター・チラシ入稿', 'ボランティア説明会', '通しリハーサル', '前日準備・会場設営', '本番 七〇二怪談2027', '片付け・反省会'];
 const OLD_SAMPLE_NOTICES = ['第2回全体会議は1月18日（月）19時〜', '共有フォルダの場所', '投稿前のチェック', '素材の形式'];
 
 function planScheduleRows_(now) {
-  return PLAN_SCHEDULE.map(p => ['', new Date(2027, p[0] - 1, p[1]), p[2], p[3], p[4], p[5], p[6], '予定',
-    PLAN_MARK + '（日付は仮）' + (p[7] ? '／' + p[7] : ''), now]);
+  return planData_().schedule.map(p => ['', new Date(p[0], p[1] - 1, p[2]), '', '', p[3], p[4], '', p[5], PLAN_MARK + '（' + p[6] + '）', now]);
 }
 
 function planTaskRows_(now) {
-  return PLAN_TASKS.map(p => ['', p[0], p[1], '', new Date(2027, p[2] - 1, p[3]), '未着手', PLAN_MARK, '', now, now]);
+  return planData_().candidates.map(c => ['', c[0], c[2], '', '', '候補', CAND_MARK, '分類：' + c[1] + (c[3] ? '／' + c[3] : ''), now, now]);
 }
 
 function planNoticeRows_(now) {
-  return PLAN_NOTICES.map(p => ['', p[0], p[1], p[2], p[3], now, true]);
+  return planData_().notices.map(p => ['', p[0], p[1], p[2], p[3], now, true]);
 }
 
 /**
- * メニュー「七〇二怪談2027の準備計画を入れる」
+ * メニュー「全体スケジュールとやること候補を入れる（12/22版）」
  *  ・開催日（7/25）と会場を設定
- *  ・サンプルの予定・タスク・お知らせ・議事録・資料を消し、準備計画を入れる
- *    （以前入れた準備計画も入れ直す。手で入れたデータはそのまま）
+ *  ・以前の仮の計画・サンプルを消し、全体スケジュールの節目とやること候補を入れる
+ *  ・何度押しても重複しない。リーダーが「採用」したり状態を変えたりした行はそのまま残す
  *  ・チームの「役割」を更新し、「キーワード」を追加（チーム名・リーダー・合言葉は変えない）
- *  ・「週報」シートがなければ作る
  */
 function loadEventPlan2027() {
   assertOwner_();
+  if (!planData_().schedule.length && !planData_().candidates.length) {
+    notify_('計画データ（PlanData.gs）が見つかりません。\nApps Script に「PlanData.gs」を追加して保存してから、もう一度実行してください。');
+    return;
+  }
   let ui = null;
   try { ui = SpreadsheetApp.getUi(); } catch (e) { /* エディタから実行 */ }
   if (ui) {
-    const ans = ui.alert('七〇二怪談2027の準備計画を入れます',
-      '・開催日を2027/7/25、会場を「' + PLAN_VENUE + '」にします\n' +
-      '・サンプルの予定・タスク・お知らせ・議事録・資料を消して、7/25から逆算した準備計画を入れます\n' +
-      '・以前この操作で入れた準備計画は、いったん消して入れ直します（状態の変更も戻ります）\n' +
-      '・手で入れたデータ、チーム名・リーダー名・合言葉はそのまま残ります\n\n実行しますか？',
+    const ans = ui.alert('全体スケジュールとやること候補を入れます',
+      '・開催日と会場を PlanData.gs の内容にします\n' +
+      '・以前の仮の準備計画とサンプルを消し、12/22版の全体スケジュール（節目' + planData_().schedule.length + '件）とやること候補（' + planData_().candidates.length + '件）を入れます\n' +
+      '・すでに「採用」したタスクや、状態を変えた行はそのまま残ります。手で入れたデータも残ります\n\n実行しますか？',
       ui.ButtonSet.OK_CANCEL);
     if (ans !== ui.Button.OK) return;
   }
@@ -1744,35 +1687,43 @@ function loadEventPlan2027() {
   PropertiesService.getScriptProperties().setProperty('SPREADSHEET_ID', ss.getId());
   const now = new Date();
   const counts = withLock_(() => {
-    // 設定
-    setSetting_(ss, '開催日', new Date(2027, 6, 25), 'yyyy/MM/dd');
-    setSetting_(ss, '会場', PLAN_VENUE);
+    const pd = planData_();
+    if (pd.eventDate) setSetting_(ss, '開催日', new Date(pd.eventDate[0], pd.eventDate[1] - 1, pd.eventDate[2]), 'yyyy/MM/dd');
+    if (pd.venue) setSetting_(ss, '会場', pd.venue);
+    const teams = loadTeams_(ss, false);
 
-    // サンプル・以前の準備計画を削除
-    removeRows_(ss.getSheetByName(SH.TASKS), r => r.d['出典'] === 'サンプル' || r.d['出典'] === PLAN_MARK);
-    removeRows_(ss.getSheetByName(SH.SCHEDULE), r =>
-      OLD_SAMPLE_SCHEDULE.indexOf(String(r.d['内容']).trim()) >= 0 || String(r.d['備考']).indexOf(PLAN_MARK) === 0);
-    const planNoticeTitles = PLAN_NOTICES.map(p => p[2]);
+    // 以前の仮の計画・サンプル・未着手のままの候補を削除（手を付けたものは残す）
+    removeRows_(ss.getSheetByName(SH.TASKS), r => {
+      const src = String(r.d['出典']).trim(), st = String(r.d['状態']).trim();
+      return src === 'サンプル' || (src === OLD_PLAN_MARK && (st === '未着手' || st === '')) || (src === CAND_MARK && st === '候補');
+    });
+    removeRows_(ss.getSheetByName(SH.SCHEDULE), r => {
+      const note = String(r.d['備考']), st = String(r.d['状態']).trim();
+      return OLD_SAMPLE_SCHEDULE.indexOf(String(r.d['内容']).trim()) >= 0 ||
+        note.indexOf(OLD_PLAN_MARK) === 0 || (note.indexOf(PLAN_MARK) === 0 && (st === '予定' || st === '完了'));
+    });
+    const planNoticeTitles = planData_().notices.map(p => p[2]).concat(['七〇二怪談2027 開催概要', '今年度は各チームのリーダーが中心になって進めます']);
     removeRows_(ss.getSheetByName(SH.NOTICES), r =>
       OLD_SAMPLE_NOTICES.concat(planNoticeTitles).indexOf(String(r.d['見出し']).trim()) >= 0);
     removeRows_(ss.getSheetByName(SH.MINUTES), r => r.d['メモ'] === 'サンプル');
     removeRows_(ss.getSheetByName(SH.MATERIALS), r => /^https:\/\/example\.com\//.test(String(r.d['URL'])));
 
-    // 準備計画を追加
-    const add = (def, rows) => {
-      const sheet = dataSheet_(ss, def);
-      const hdr = headerMap_(sheet);
-      const objs = rows.map(row => {
-        const o = {};
-        def.headers.forEach((h, i) => { if (i > 0 && row[i] !== undefined) o[h] = row[i]; });
-        return o;
-      });
-      appendRows_(ss, def, objs, now);
-      return objs.length;
-    };
-    const nS = add(KINDS.schedule, planScheduleRows_(now));
-    const nT = add(KINDS.task, planTaskRows_(now));
-    const nN = add(KINDS.notice, planNoticeRows_(now));
+    // すでにあるタスク・予定（採用済みなど）と同じ名前のものは入れない
+    const haveTask = {}, haveSch = {};
+    readTable_(ss.getSheetByName(SH.TASKS)).forEach(r => { haveTask[teamOf_(r.d['チーム'], teams) + '|' + String(r.d['タスク']).trim()] = true; });
+    readTable_(ss.getSheetByName(SH.SCHEDULE)).forEach(r => { haveSch[String(r.d['内容']).trim()] = true; });
+
+    const toObjs = (def, rows) => rows.map(row => {
+      const o = {};
+      def.headers.forEach((h, i) => { if (i > 0 && row[i] !== undefined) o[h] = row[i]; });
+      return o;
+    });
+    const sch = toObjs(KINDS.schedule, planScheduleRows_(now)).filter(o => !haveSch[o['内容']]);
+    const tasks = toObjs(KINDS.task, planTaskRows_(now)).filter(o => !haveTask[o['チーム'] + '|' + o['タスク']]);
+    const notices = toObjs(KINDS.notice, planNoticeRows_(now));
+    if (sch.length) appendRows_(ss, KINDS.schedule, sch, now);
+    if (tasks.length) appendRows_(ss, KINDS.task, tasks, now);
+    if (notices.length) appendRows_(ss, KINDS.notice, notices, now);
 
     // チームの役割・キーワード
     const tsheet = ss.getSheetByName(SH.TEAMS);
@@ -1790,14 +1741,15 @@ function loadEventPlan2027() {
       });
     }
 
-    dataSheet_(ss, KINDS.report);   // 週報シートがなければ作る
+    dataSheet_(ss, KINDS.report);
+    dataSheet_(ss, KINDS.request);
     touchLastUpdated_(ss, now);
     invalidate_();
-    return { nS, nT, nN };
+    return { nS: sch.length, nT: tasks.length, nN: notices.length };
   });
 
-  notify_('準備計画を入れました。\n予定 ' + counts.nS + '件・タスク ' + counts.nT + '件・お知らせ ' + counts.nN +
-    '件\n\n日付はすべて仮です。各チームで確認して、担当と日付を書き換えてください。');
+  notify_('全体スケジュールを入れました。\n節目 ' + counts.nS + '件・やること候補 ' + counts.nT + '件・お知らせ ' + counts.nN +
+    '件\n\nやること候補は期限・担当なしの「候補」です。各チームで話し合って、ボードのチームページから「採用する」を押し、担当と期限を入れてください。');
 }
 
 function setSetting_(ss, key, value, format) {

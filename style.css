@@ -63,6 +63,8 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .b-doing{background:var(--now);border-color:var(--now);color:#fff}
 .b-hold{background:#777;border-color:#777;color:#fff}
 .b-done{background:#e5e5e5;border-color:#999;color:#333}
+.b-cand{background:#fff;border-style:dashed;color:#333}
+.cand-group{margin:12px 0 6px;font-size:15px;font-weight:900;color:var(--ink-2)}
 .b-late{background:var(--late);border-color:var(--late);color:#fff}
 .b-urgent{background:var(--cancel);border-color:var(--cancel);color:#fff}
 .b-high{background:var(--high);border-color:var(--high);color:#111}
