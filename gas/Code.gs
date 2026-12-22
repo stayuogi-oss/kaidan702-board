@@ -1708,6 +1708,9 @@ function loadEventPlan2027() {
     removeRows_(ss.getSheetByName(SH.MINUTES), r => r.d['メモ'] === 'サンプル');
     removeRows_(ss.getSheetByName(SH.MATERIALS), r => /^https:\/\/example\.com\//.test(String(r.d['URL'])));
 
+    // 以前作った「タスク」シートの入力規則に「候補」を足す（ないと書き込みで止まる）
+    refreshTaskStatusRule_(ss);
+
     // すでにあるタスク・予定（採用済みなど）と同じ名前のものは入れない
     const haveTask = {}, haveSch = {};
     readTable_(ss.getSheetByName(SH.TASKS)).forEach(r => { haveTask[teamOf_(r.d['チーム'], teams) + '|' + String(r.d['タスク']).trim()] = true; });
@@ -1750,6 +1753,16 @@ function loadEventPlan2027() {
 
   notify_('全体スケジュールを入れました。\n節目 ' + counts.nS + '件・やること候補 ' + counts.nT + '件・お知らせ ' + counts.nN +
     '件\n\nやること候補は期限・担当なしの「候補」です。各チームで話し合って、ボードのチームページから「採用する」を押し、担当と期限を入れてください。');
+}
+
+/** 「タスク」シートの「状態」列の入力規則を、今の状態一覧（候補を含む）に揃える */
+function refreshTaskStatusRule_(ss) {
+  const sheet = ss.getSheetByName(SH.TASKS);
+  if (!sheet) return;
+  const hdr = headerMap_(sheet);
+  if (!hdr['状態']) return;
+  const rows = Math.max(sheet.getMaxRows() - 1, 1);
+  sheet.getRange(2, hdr['状態'], rows, 1).setDataValidation(listRule_(TASK_STATUS));
 }
 
 function setSetting_(ss, key, value, format) {
