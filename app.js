@@ -885,6 +885,23 @@
   function renderBudget(d) {
     var all = d.budget || [];
     var box = $('budgetSummary'); clear(box);
+    // 状況に合わせた案内（金額を入れるには、そのチームのリーダーとしてログインが必要）
+    var guide;
+    if (d.budget === undefined) {
+      guide = 'Apps Script がまだ古いため、予算のデータが届いていません。事務局の方は、Code.gs を最新に貼り直して「デプロイを管理」→「新バージョン」でデプロイし、メニュー「運営ボード」→「予算の項目候補を入れる」を押してください。';
+    } else if (!state.auth) {
+      guide = '金額を入れるには、右上の「リーダー」から自分のチームの合言葉でログインしてください。ログインすると、自分のチームの項目に「金額を入れる」ボタンが出ます。';
+    } else if (isAdmin()) {
+      guide = '事務局としてログイン中：すべてのチームの項目に「金額を入れる」「編集」ボタンが出ます。';
+    } else {
+      guide = '「' + state.auth.team + '」のリーダーとしてログイン中：「' + state.auth.team + '」の項目に「金額を入れる」ボタンが出ます（他のチームの項目は見るだけです）。';
+    }
+    var g = el('div', { cls: 'callout' }, [el('p', { text: guide, attrs: { style: null } })]);
+    g.firstChild.style.margin = '0';
+    if (!state.auth && d.budget !== undefined) g.appendChild(el('div', { cls: 'actions' }, [btn('リーダーとしてログイン', 'btn-primary', function () { openLogin(); })]));
+    box.appendChild(g);
+    if (!state.auth || isAdmin() || d.budget === undefined) { /* 絞り込みはそのまま */ }
+    else if (state.budgetTeam === '' && !state.budgetTeamAuto) { state.budgetTeam = state.auth.team; state.budgetTeamAuto = true; }
     var summary = budgetSummaryBox(all, '全体の見込み（だいたいかかりそうな金額）');
     // チーム別のグラフ：濃い部分＝少なめ、薄い部分＝多めまでの幅
     var groups = d.teams.map(function (t) { return t.name; }).concat([d.allTeam]).map(function (name) {
