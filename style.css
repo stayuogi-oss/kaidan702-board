@@ -48,8 +48,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,te
 .notice{margin:12px 12px 0;padding:10px 12px;border:3px solid #111;border-radius:10px;background:#fff6cc;font-weight:700;font-size:15px}
 
 /* ===== タブ ===== */
-.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(5,1fr);gap:5px;padding:8px 10px;background:#fff;border-bottom:3px solid #111}
-.tabs button{min-height:48px;padding:2px;border:2px solid #111;border-radius:10px;background:#fff;font-weight:800;font-size:15px}
+.tabs{position:sticky;top:0;z-index:5;display:grid;grid-template-columns:repeat(6,1fr);gap:4px;padding:8px 8px;background:#fff;border-bottom:3px solid #111}
+.tabs button{min-height:48px;padding:2px;border:2px solid #111;border-radius:10px;background:#fff;font-weight:800;font-size:14px;letter-spacing:-.02em}
 .tabs button[aria-selected="true"]{background:#111;color:#fff}
 main{padding:12px 12px 4px}
 h2.sec{margin:18px 0 8px;font-size:18px;font-weight:900;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -164,6 +164,26 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .rep-reply{margin-top:6px;padding:6px 10px;border-left:5px solid var(--ok);background:#eef8f1}
 .b-ask-open{background:var(--late);border-color:var(--late);color:#fff}
 .b-ask-done{background:var(--ok);border-color:var(--ok);color:#fff}
+
+/* ===== 予算 ===== */
+.bsum{border:3px solid #111;border-radius:12px;padding:10px 14px;margin-bottom:12px}
+.bsum-total{margin:0;font-size:26px;font-weight:900;line-height:1.3}
+.bsum-label{margin:0;font-size:14px;font-weight:800;color:var(--ink-2)}
+.bsum-sub{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 0;font-size:14px;font-weight:800}
+.bsum-sub .warn-text{color:#8a0014}
+.bchart{display:grid;gap:8px;margin-top:10px}
+.brow{display:grid;grid-template-columns:7.5em 1fr;gap:8px;align-items:center;font-size:14px;font-weight:800}
+.brow-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bbar{position:relative;height:22px;border:2px solid #111;border-radius:6px;background:#fff;overflow:hidden}
+.bbar .lo,.bbar .hi{position:absolute;top:0;bottom:0}
+.bbar .hi{opacity:.35}
+.bbar-text{position:absolute;right:6px;top:0;line-height:18px;font-size:13px;font-weight:900;color:#111;text-shadow:0 0 3px #fff,0 0 3px #fff}
+.bgroup-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:16px 0 6px;padding:4px 10px;border-radius:8px;font-weight:900}
+.bgroup-head .sum{font-size:15px}
+.amount{font-size:18px;font-weight:900}
+.amount.none{font-size:15px;color:#8a0014}
+.b-fixed{background:var(--now);border-color:var(--now);color:#fff}
+.b-paid{background:var(--ok);border-color:var(--ok);color:#fff}
 
 /* ===== チームページ ===== */
 .team-head{border:3px solid #111;border-radius:12px;padding:12px 14px;border-left-width:14px;margin-bottom:6px}

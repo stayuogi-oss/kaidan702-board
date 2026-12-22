@@ -17,6 +17,7 @@
   var ASK_STATUS = ['なし', '未対応', '対応済み'];
   var REQ_STATUS = ['未対応', '対応中', '完了', '見送り'];
   var REQ_OPEN = { '未対応': 1, '対応中': 1 };
+  var BUDGET_STATUS = ['見込み', '確定', '支払済'];
 
   var state = {
     data: null, loading: false, fetchedAt: 0, tab: 'home',
@@ -25,7 +26,7 @@
     teamSel: '', showDone: false, matTeam: '',
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
     gate: false, viewMem: '',
-    schView: 'cal', calMonth: '', calDay: '', showAllReports: false, showDoneReq: false,
+    schView: 'cal', calMonth: '', calDay: '', showAllReports: false, showDoneReq: false, budgetTeam: '',
     handout: { members: 10, perLeader: 1, teams: {}, withPass: true, cutLines: true }, previewOpen: false, hashDone: false
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -206,7 +207,7 @@
     if (params.team && state.data.teams.some(function (t) { return t.name === params.team; })) {
       state.teamSel = params.team;
       switchTab('team');
-    } else if (params.tab && /^(home|schedule|team|dist|materials)$/.test(params.tab)) {
+    } else if (params.tab && /^(home|schedule|team|dist|budget|materials)$/.test(params.tab)) {
       switchTab(params.tab);
     }
   }
@@ -402,6 +403,7 @@
     renderSchedule(d);
     renderTeam(d);
     renderMaterials(d);
+    renderBudget(d);
     renderMinutesOptions(d);
     renderAuth();
     $('fetchedAt').textContent = '取得 ' + clock(new Date(state.fetchedAt)) + '（画面を開いている間は約1分ごとに自動更新）';
@@ -474,6 +476,10 @@
         el('p', { cls: 'leader', text: 'リーダー：' + (t.leader || '未定') + (t.scheduler ? '　スケジュール：' + t.scheduler : '') }),
         el('div', { cls: 'stats' }, [
           el('span', { text: '未完了 ' + (ts.length - done) }),
+          (function () {
+            var s = sumBudget((d.budget || []).filter(function (b) { return b.team === t.name; }));
+            return s.count - s.missing ? el('span', { text: '予算 ' + fmtRange(s.lo, s.hi) }) : null;
+          })(),
           (function () {
             var n = (d.requests || []).filter(function (q) { return q.to === t.name && REQ_OPEN[q.status]; }).length;
             return n ? el('span', { cls: 'late', text: 'お願い ' + n }) : null;
@@ -707,7 +713,8 @@
         btn('チーム情報を編集', '', function () { openTeamInfoForm(t); }),
         btn('＋ タスク', 'btn-primary', function () { openForm('task', { team: t.name }); }),
         btn('＋ 予定', '', function () { openForm('schedule', { team: t.name }); }),
-        btn('＋ お知らせ', '', function () { openForm('notice', { team: t.name }); })
+        btn('＋ お知らせ', '', function () { openForm('notice', { team: t.name }); }),
+        btn('＋ 予算', '', function () { openForm('budget', { team: t.name }); })
       ] : [btn('このチームのリーダーとしてログイン', '', function () { openLogin(t.name); })])
     ]);
     head.style.borderLeftColor = safeColor(t.color);
@@ -772,6 +779,14 @@
     sch.forEach(function (s) { sl.appendChild(schItem(s, { hideTeam: true })); });
     page.appendChild(sl);
 
+    var tb = (d.budget || []).filter(function (b) { return b.team === t.name; });
+    page.appendChild(el('h2', { cls: 'sec', text: '予算（だいたいかかりそうな金額）' }));
+    page.appendChild(budgetSummaryBox(tb, 'このチームの見込み'));
+    var bl = el('ul', { cls: 'items' });
+    if (!tb.length) bl.appendChild(emptyLi(editable ? 'まだ項目がありません。「＋ 予算」から追加できます。' : 'まだ項目がありません。'));
+    tb.forEach(function (b) { bl.appendChild(budgetItem(b, { hideTeam: true })); });
+    page.appendChild(bl);
+
     var mats = d.materials.filter(function (m) { return m.team === t.name; });
     if (mats.length) {
       page.appendChild(el('h2', { cls: 'sec', text: '資料' }));
@@ -800,6 +815,115 @@
     mats.forEach(function (m) { ul.appendChild(el('li', {}, [matCard(m)])); });
     var cb = $('contactBox'); clear(cb);
     if (d.settings.contact) cb.appendChild(el('div', { cls: 'contact' }, [el('h2', { cls: 'sec', text: '問い合わせ先' }), el('p', { text: d.settings.contact })]));
+  }
+
+  /* ===== 予算 ===== */
+  function fmtYen(n) {
+    if (n == null) return '';
+    if (n >= 10000) return (Math.round(n / 1000) / 10).toString() + '万円';
+    return n.toLocaleString('ja-JP') + '円';
+  }
+  function fmtRange(lo, hi) {
+    if (lo == null && hi == null) return '';
+    if (lo == null || hi == null || lo === hi) return '約' + fmtYen(lo != null ? lo : hi);
+    return fmtYen(lo).replace(/円$/, '') + '〜' + fmtYen(hi);
+  }
+  /** 1項目の見込み：実際の金額があればそれ、なければ少なめ〜多め */
+  function itemRange(b) {
+    if (b.actual != null) return { lo: b.actual, hi: b.actual };
+    var lo = b.low != null ? b.low : b.high, hi = b.high != null ? b.high : b.low;
+    return lo == null ? null : { lo: lo, hi: hi };
+  }
+  function sumBudget(list) {
+    var s = { lo: 0, hi: 0, missing: 0, fixed: 0, paid: 0, count: list.length };
+    list.forEach(function (b) {
+      var r = itemRange(b);
+      if (!r) { s.missing++; return; }
+      s.lo += r.lo; s.hi += r.hi;
+      if (b.status === '確定') s.fixed += r.hi;
+      if (b.status === '支払済') s.paid += (b.actual != null ? b.actual : r.hi);
+    });
+    return s;
+  }
+
+  function budgetItem(b, opts) {
+    opts = opts || {};
+    var r = itemRange(b);
+    var badge = { '見込み': 'b-open', '確定': 'b-fixed', '支払済': 'b-paid' }[b.status] || 'b-open';
+    var kids = [
+      el('div', { cls: 'item-head' }, [opts.hideTeam ? null : teamTag(b.team), el('span', { cls: 'badge ' + badge, text: b.status })]),
+      el('p', { cls: 'item-title', text: b.title }),
+      r ? el('p', { cls: 'amount', text: b.actual != null ? '実際 ' + fmtYen(b.actual) : fmtRange(b.low, b.high) })
+        : el('p', { cls: 'amount none', text: '金額未入力' }),
+      b.actual != null && (b.low != null || b.high != null) ? el('p', { cls: 'item-meta', text: '見込み ' + fmtRange(b.low, b.high) }) : null,
+      b.memo ? el('p', { cls: 'item-body', text: b.memo }) : null
+    ];
+    if (canEdit(b.team) && b.id) {
+      kids.push(el('div', { cls: 'actions' }, [
+        btn(r ? '編集' : '金額を入れる', r ? '' : 'btn-primary', function () { openForm('budget', b); }),
+        b.status === '見込み' && r ? btn('確定にする', '', function () { quickStatus('budget', b.id, '確定'); }) : null,
+        b.status !== '支払済' && r ? btn('支払済にする', '', function () { quickStatus('budget', b.id, '支払済'); }) : null
+      ]));
+    }
+    return stripe(el('li', { cls: 'item' + (b.status === '支払済' ? ' is-done' : '') }, kids), b.team);
+  }
+
+  function budgetSummaryBox(list, title) {
+    var s = sumBudget(list);
+    return el('div', { cls: 'bsum' }, [
+      el('p', { cls: 'bsum-label', text: title }),
+      el('p', { cls: 'bsum-total', text: s.count - s.missing ? fmtRange(s.lo, s.hi) : 'まだ金額が入っていません' }),
+      el('div', { cls: 'bsum-sub' }, [
+        el('span', { text: '項目 ' + s.count }),
+        s.missing ? el('span', { cls: 'warn-text', text: '金額未入力 ' + s.missing }) : null,
+        s.fixed ? el('span', { text: '確定 ' + fmtYen(s.fixed) }) : null,
+        s.paid ? el('span', { text: '支払済 ' + fmtYen(s.paid) }) : null
+      ])
+    ]);
+  }
+
+  function renderBudget(d) {
+    var all = d.budget || [];
+    var box = $('budgetSummary'); clear(box);
+    var summary = budgetSummaryBox(all, '全体の見込み（だいたいかかりそうな金額）');
+    // チーム別のグラフ：濃い部分＝少なめ、薄い部分＝多めまでの幅
+    var groups = d.teams.map(function (t) { return t.name; }).concat([d.allTeam]).map(function (name) {
+      return { name: name, s: sumBudget(all.filter(function (b) { return b.team === name; })) };
+    }).filter(function (g) { return g.s.count; });
+    var max = Math.max.apply(null, groups.map(function (g) { return g.s.hi; }).concat([1]));
+    var chart = el('div', { cls: 'bchart', attrs: { role: 'img', 'aria-label': 'チーム別の見込み金額' } });
+    groups.forEach(function (g) {
+      var c = safeColor(teamColor(g.name));
+      var lo = el('span', { cls: 'lo' }), hi = el('span', { cls: 'hi' });
+      lo.style.left = '0'; lo.style.width = (g.s.lo / max * 100) + '%'; lo.style.background = c;
+      hi.style.left = (g.s.lo / max * 100) + '%'; hi.style.width = ((g.s.hi - g.s.lo) / max * 100) + '%'; hi.style.background = c;
+      var label = g.s.count - g.s.missing ? fmtRange(g.s.lo, g.s.hi) : '未入力';
+      if (g.s.missing && g.s.count - g.s.missing) label += '（未入力' + g.s.missing + '）';
+      chart.appendChild(el('div', { cls: 'brow' }, [
+        el('span', { cls: 'brow-name', text: g.name }),
+        el('div', { cls: 'bbar' }, [lo, hi, el('span', { cls: 'bbar-text', text: label })])
+      ]));
+    });
+    summary.appendChild(chart);
+    box.appendChild(summary);
+
+    teamChipList($('budgetChips'), state.budgetTeam, true, function (v) { state.budgetTeam = v; renderBudget(state.data); });
+    $('addBudgetBtn').hidden = !(state.auth && editableTeams().length);
+
+    var list = $('budgetList'); clear(list);
+    groups.filter(function (g) { return !state.budgetTeam || g.name === state.budgetTeam; }).forEach(function (g) {
+      var head = el('div', { cls: 'bgroup-head', color: teamColor(g.name) }, [
+        el('span', { text: g.name }),
+        el('span', { cls: 'sum', text: g.s.count - g.s.missing ? fmtRange(g.s.lo, g.s.hi) : '未入力' })
+      ]);
+      list.appendChild(head);
+      var ul = el('ul', { cls: 'items' });
+      all.filter(function (b) { return b.team === g.name; })
+        .sort(function (a, b) { return (itemRange(a) ? 1 : 0) - (itemRange(b) ? 1 : 0); })   // 未入力を上に
+        .forEach(function (b) { ul.appendChild(budgetItem(b, { hideTeam: true })); });
+      list.appendChild(ul);
+    });
+    if (!groups.length) list.appendChild(el('p', { cls: 'empty', text: '予算の項目がまだありません。' }));
   }
 
   /* ===== 議事録の振り分け ===== */
@@ -978,6 +1102,15 @@
       { k: 'body', label: '本文', type: 'textarea', max: 2000 },
       { k: 'visible', label: 'ボードに表示する（外すと非表示）', type: 'check', def: true }
     ] },
+    budget: { title: '予算の項目', fields: [
+      { k: 'team', label: 'チーム', type: 'team' },
+      { k: 'title', label: '項目（例：ポスターの印刷）', type: 'text', req: true, max: 120 },
+      { k: 'low', label: '見込み・少なめ（円。「3万」「30000」どちらでも）', type: 'yen' },
+      { k: 'high', label: '見込み・多め（円。だいたいの上限。分からなければ空欄）', type: 'yen' },
+      { k: 'actual', label: '実際の金額（確定・支払ったら）', type: 'yen' },
+      { k: 'status', label: '状態', type: 'select', opts: BUDGET_STATUS, def: '見込み' },
+      { k: 'memo', label: 'メモ（数量・見積もり先など）', type: 'textarea', max: 500 }
+    ] },
     request: { title: '他のチームへのお願い', fields: [
       { k: 'from', label: 'お願いするチーム', type: 'team', fixedOnEdit: true },
       { k: 'to', label: 'お願いされるチーム', type: 'teamAll', fixedOnEdit: true },
@@ -1044,6 +1177,9 @@
         inputs[f.k] = input;
         form.appendChild(el('label', { cls: 'field-check' }, [input, document.createTextNode(f.label)]));
         return;
+      } else if (f.type === 'yen') {
+        input = el('input', { attrs: { type: 'text', inputmode: 'decimal', maxlength: '20', placeholder: '例：30000 / 3万' } });
+        input.value = v === null || v === undefined ? '' : String(v);
       } else {
         input = el('input', { attrs: { type: f.type, maxlength: f.max ? String(f.max) : null } });
         input.value = f.type === 'time' && v ? ('0' + v).slice(-5) : v;
@@ -1341,7 +1477,7 @@
       var on = b.getAttribute('data-tab') === name;
       b.setAttribute('aria-selected', String(on)); b.tabIndex = on ? 0 : -1;
     });
-    ['home', 'schedule', 'team', 'dist', 'materials'].forEach(function (t) { $('panel-' + t).hidden = t !== name; });
+    ['home', 'schedule', 'team', 'dist', 'budget', 'materials'].forEach(function (t) { $('panel-' + t).hidden = t !== name; });
     if (name === 'team' && state.data) renderTeam(state.data);
     var nav = document.querySelector('.tabs');
     if (window.scrollY > nav.offsetTop) window.scrollTo(0, nav.offsetTop);
@@ -1379,6 +1515,7 @@
     b.addEventListener('click', function () { state.schView = b.getAttribute('data-view'); renderSchedule(state.data); });
   });
   $('analyzeBtn').addEventListener('click', analyze);
+  $('addBudgetBtn').addEventListener('click', function () { openForm('budget', { team: state.budgetTeam }); });
   $('forgetViewBtn').addEventListener('click', function () {
     if (!confirm('この端末に記憶した閲覧用の合言葉を消しますか？')) return;
     doLogout(); setView('', false); state.data = null;

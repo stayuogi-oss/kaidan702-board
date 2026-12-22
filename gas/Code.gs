@@ -49,7 +49,8 @@ const SH = {
   NOTICES: 'お知らせ',
   MATERIALS: '資料リンク',
   REPORTS: '週報',
-  REQUESTS: 'お願い'
+  REQUESTS: 'お願い',
+  BUDGET: '予算'
 };
 
 const ALL_TEAM = '全体';
@@ -63,6 +64,8 @@ const IMPORTANCE = ['緊急', '重要', '通常'];
 const MINUTES_STATUS = ['未処理', '一部振り分け', '振り分け済'];
 const ASK_STATUS = ['なし', '未対応', '対応済み'];
 const REQ_STATUS = ['未対応', '対応中', '完了', '見送り'];
+const BUDGET_STATUS = ['見込み', '確定', '支払済'];
+const YEN_MAX = 100000000;
 /** 議事録の振り分けで「全体」と判定するキーワード */
 const ALL_KEYWORDS = ['長泉寺', '本堂', '住職', 'お寺', '予算', '会計', '全体会議', '反省会', '振り返り', '前日準備', '設営'];
 const PALETTE = ['#0047ab', '#6a1b9a', '#0b6b2e', '#c75000', '#8a4b00', '#006d77'];
@@ -158,6 +161,19 @@ const KINDS = {
       due: { col: '期限', type: 'date', label: '期限' },
       status: { col: '状態', type: 'enum', list: REQ_STATUS, def: '未対応', label: '状態' },
       reply: { col: '返事', type: 'text', max: 1000, label: '返事' }
+    }
+  },
+  budget: {
+    sheet: SH.BUDGET, prefix: 'B', autoCreate: true,
+    headers: ['ID', 'チーム', '項目', '見込み（少なめ）', '見込み（多め）', '実際の金額', '状態', 'メモ', '作成日時', '更新日時'],
+    fields: {
+      team: { col: 'チーム', type: 'team', label: 'チーム' },
+      title: { col: '項目', type: 'text', max: 120, required: true, label: '項目' },
+      low: { col: '見込み（少なめ）', type: 'yen', label: '見込み（少なめ）' },
+      high: { col: '見込み（多め）', type: 'yen', label: '見込み（多め）' },
+      actual: { col: '実際の金額', type: 'yen', label: '実際の金額' },
+      status: { col: '状態', type: 'enum', list: BUDGET_STATUS, def: '見込み', label: '状態' },
+      memo: { col: 'メモ', type: 'text', max: 500, label: 'メモ' }
     }
   }
 };
@@ -388,6 +404,20 @@ function buildData_() {
   }).filter(x => x.title)
     .sort((a, b) => cmp_(a.due || '9999', b.due || '9999'));
 
+  const budget = readTable_(ss.getSheetByName(SH.BUDGET)).map(r => {
+    const num = (k) => { const n = yen_(r.v[k]); return (n === null || n === '') ? null : n; };
+    return {
+      id: text_(r.d['ID'], 40),
+      team: teamOf_(r.d['チーム'], teams),
+      title: text_(r.d['項目'], 120),
+      low: num('見込み（少なめ）'),
+      high: num('見込み（多め）'),
+      actual: num('実際の金額'),
+      status: oneOf_(text_(r.d['状態'], 10), BUDGET_STATUS, '見込み'),
+      memo: text_(r.d['メモ'], 500)
+    };
+  }).filter(x => x.title);
+
   return {
     ok: true,
     generatedAt: Date.now(),
@@ -397,6 +427,7 @@ function buildData_() {
       treasurer: t.treasurer, scheduler: t.scheduler, members: t.members
     })),
     requests,
+    budget,
     allTeam: ALL_TEAM,
     adminLabel: ADMIN_LABEL,
     schedule, tasks, notices, materials, minutes, reports
@@ -558,6 +589,11 @@ function saveRecord(token, kind, rec) {
     if (!id || !def.fixedCols) { if (ownerCol in values) assertTeam_(auth, values[ownerCol]); }
     if (id && def.fixedCols) def.fixedCols.forEach(c => { delete values[c]; });   // 依頼元・依頼先は後から変えない
     if (kind === 'report') normalizeReport_(values, !!id);
+    if (kind === 'budget' && values['見込み（少なめ）'] !== '' && values['見込み（多め）'] !== '' &&
+        values['見込み（少なめ）'] !== undefined && values['見込み（多め）'] !== undefined &&
+        values['見込み（多め）'] < values['見込み（少なめ）']) {
+      const t = values['見込み（少なめ）']; values['見込み（少なめ）'] = values['見込み（多め）']; values['見込み（多め）'] = t;
+    }
     if (kind === 'request' && !id && values['依頼元'] === values['依頼先']) throw userError_('お願いするチームと、お願いされるチームが同じです。');
 
     return withLock_(() => {
@@ -635,6 +671,7 @@ function cleanRecord_(kind, rec, teams, partial) {
         break;
       }
       case 'bool': v = v === true || v === 'true'; break;
+      case 'yen': v = yen_(v); if (v === null) throw userError_(f.label + 'は0〜1億円の数字で入力してください。'); break;
     }
     if (f.required && (v === '' || v == null)) throw userError_(f.label + 'を入力してください。');
     out[f.col] = (typeof v === 'string') ? neutralize_(v) : v;
@@ -1103,6 +1140,7 @@ function applyFormat_(range, col) {
   if (col === '日付' || col === '期限' || col === '週') range.setNumberFormat('yyyy/MM/dd');
   else if (col === '作成日時' || col === '更新日時' || col === '振り分け日時') range.setNumberFormat('yyyy/MM/dd HH:mm');
   else if (col === '開始' || col === '終了') range.setNumberFormat('H:mm');
+  else if (col === '見込み（少なめ）' || col === '見込み（多め）' || col === '実際の金額') range.setNumberFormat('#,##0');
   else if (col === '表示') range.insertCheckboxes();
 }
 
@@ -1187,6 +1225,20 @@ function normKey_(s) {
 
 function oneOf_(v, list, def) { return list.indexOf(v) >= 0 ? v : def; }
 
+/** 金額：「3万」「30,000円」「３００００」などを整数に。空欄は ''、読めなければ null */
+function yen_(v) {
+  if (v === null || v === undefined) return '';
+  if (typeof v === 'number') return (v >= 0 && v <= YEN_MAX) ? Math.round(v) : null;
+  let t = String(v).normalize('NFKC').replace(/[,，\s円¥￥約]/g, '');
+  if (t === '') return '';
+  let mult = 1;
+  if (/万$/.test(t)) { mult = 10000; t = t.replace(/万$/, ''); }
+  else if (/千$/.test(t)) { mult = 1000; t = t.replace(/千$/, ''); }
+  if (!/^\d+(\.\d+)?$/.test(t)) return null;
+  const n = Math.round(Number(t) * mult);
+  return (n >= 0 && n <= YEN_MAX) ? n : null;
+}
+
 function normalizeStatus_(s) {
   if (!s) return '';
   if (EVENT_STATUS.indexOf(s) >= 0) return s;
@@ -1263,6 +1315,7 @@ function onOpen() {
     .addItem('サンプルシートを作成', 'setupSampleData')
     .addItem('七〇二怪談2027の準備計画を入れる', 'loadEventPlan2027')
     .addItem('チームの担当・メンバーを入れる（初回ミーティング）', 'loadTeamInfo2027')
+    .addItem('予算の項目候補を入れる', 'loadBudgetCandidates2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
     .addItem('キャッシュをクリア', 'clearBoardCache')
     .addItem('全員のログインを解除', 'resetLogins')
@@ -1296,7 +1349,7 @@ function fillMissingIds() {
   assertOwner_();
   const ss = getSs_();
   let count = 0;
-  [[SH.TASKS, 'T'], [SH.SCHEDULE, 'S'], [SH.NOTICES, 'N'], [SH.MINUTES, 'M'], [SH.REPORTS, 'R'], [SH.REQUESTS, 'Q']].forEach(p => {
+  [[SH.TASKS, 'T'], [SH.SCHEDULE, 'S'], [SH.NOTICES, 'N'], [SH.MINUTES, 'M'], [SH.REPORTS, 'R'], [SH.REQUESTS, 'Q'], [SH.BUDGET, 'B']].forEach(p => {
     const sheet = ss.getSheetByName(p[0]);
     if (!sheet) return;
     const hdr = headerMap_(sheet);
@@ -1325,7 +1378,7 @@ function onEdit(e) {
   const now = new Date();
 
   try {
-    const prefixes = { [SH.TASKS]: 'T', [SH.SCHEDULE]: 'S', [SH.NOTICES]: 'N', [SH.MINUTES]: 'M', [SH.REPORTS]: 'R', [SH.REQUESTS]: 'Q' };
+    const prefixes = { [SH.TASKS]: 'T', [SH.SCHEDULE]: 'S', [SH.NOTICES]: 'N', [SH.MINUTES]: 'M', [SH.REPORTS]: 'R', [SH.REQUESTS]: 'Q', [SH.BUDGET]: 'B' };
     const prefix = prefixes[name];
     if (prefix && e.range.getLastRow() >= 2) {
       const hdr = headerMap_(sheet);
@@ -1516,6 +1569,13 @@ function setupSampleData() {
     rq.sheet.getRange(2, 8, 500, 2).setNumberFormat('yyyy/MM/dd HH:mm');
     rq.sheet.setColumnWidth(4, 320);
     rq.sheet.setColumnWidth(7, 280);
+  }
+
+  // 10. 予算
+  const bg = ensureSheet_(ss, SH.BUDGET, KINDS.budget.headers, budgetCandidateRows_(now), created, skipped);
+  if (bg.created) {
+    fillIds_(bg.sheet, 'B', ss);
+    formatBudgetSheet_(bg.sheet, teamList);
   }
 
   ['シート1', 'Sheet1'].forEach(nm => {
@@ -1794,4 +1854,71 @@ function loadTeamInfo2027() {
     invalidate_();
   });
   notify_(done + 'チームの担当範囲を入れ、「会計」「スケジュール管理者」「メンバー」の列を用意しました。\nメンバー・リーダー・会計・スケジュール管理者は、この「チーム」シートに直接入力するか、各リーダーがボードのチームページ「チーム情報を編集」から入力してください。\n（名前は公開されるGitHubのコードには入れていません）');
+}
+
+/* ============================================================
+ *  予算（各チームの「だいたいかかりそう」な金額）
+ *  金額は空欄。各チームで「見込み（少なめ）〜（多め）」を入れる
+ * ============================================================ */
+const BUDGET_CANDIDATES = [
+  ['全体', '長泉寺さんへのお礼（会場）'],
+  ['全体', '会議・打ち合わせの雑費'],
+  ['全体', 'イベント保険'],
+  ['構成考案', 'スペシャルゲストの謝礼'],
+  ['構成考案', 'ゲストの交通費・宿泊費'],
+  ['構成考案', 'オーディション通過者への謝礼・記念品'],
+  ['構成考案', '音響・照明機材（レンタル）'],
+  ['構成考案', '中休みの企画の材料'],
+  ['SNS・広報', 'SNS広告'],
+  ['SNS・広報', 'チケット販売の手数料'],
+  ['SNS・広報', '告知用の撮影・素材'],
+  ['デザイン', 'ポスター・チラシの印刷'],
+  ['デザイン', 'チケットの印刷'],
+  ['デザイン', 'パンフレットの印刷'],
+  ['デザイン', 'グッズの製作'],
+  ['デザイン', 'フォトスポット・会場装飾の材料'],
+  ['デザイン', '案内看板'],
+  ['マルシェ・ボランティア', 'テント・机・椅子のレンタル'],
+  ['マルシェ・ボランティア', 'ボランティア保険'],
+  ['マルシェ・ボランティア', 'ボランティアの飲み物・食事'],
+  ['マルシェ・ボランティア', 'ゴミ袋・消耗品'],
+  ['マルシェ・ボランティア', '受付・誘導の備品（名札・案内表示など）']
+];
+
+function budgetCandidateRows_(now) {
+  return BUDGET_CANDIDATES.map(c => ['', c[0], c[1], '', '', '', '見込み', '', now, now]);
+}
+
+function formatBudgetSheet_(sheet, teamList) {
+  sheet.getRange(2, 2, 500, 1).setDataValidation(listRule_(teamList));
+  sheet.getRange(2, 4, 500, 3).setNumberFormat('#,##0');
+  sheet.getRange(2, 7, 500, 1).setDataValidation(listRule_(BUDGET_STATUS));
+  sheet.getRange(2, 9, 500, 2).setNumberFormat('yyyy/MM/dd HH:mm');
+  sheet.setColumnWidth(2, 170);
+  sheet.setColumnWidth(3, 280);
+  sheet.setColumnWidth(8, 260);
+}
+
+/** メニュー「予算の項目候補を入れる」：まだない項目だけ追加（何度押しても重複しない） */
+function loadBudgetCandidates2027() {
+  assertOwner_();
+  const ss = getSs_();
+  const now = new Date();
+  let added = 0;
+  withLock_(() => {
+    let sheet = ss.getSheetByName(SH.BUDGET);
+    const isNew = !sheet;
+    sheet = dataSheet_(ss, KINDS.budget);
+    if (isNew) formatBudgetSheet_(sheet, DEFAULT_TEAMS.map(t => t.name).concat([ALL_TEAM]));
+    const teams = loadTeams_(ss, false);
+    const have = {};
+    readTable_(sheet).forEach(r => { have[teamOf_(r.d['チーム'], teams) + '|' + String(r.d['項目']).trim()] = true; });
+    const rows = BUDGET_CANDIDATES.filter(c => !have[c[0] + '|' + c[1]]).map(c => ({
+      'チーム': c[0], '項目': c[1], '状態': '見込み'
+    }));
+    if (rows.length) appendRows_(ss, KINDS.budget, rows, now);
+    added = rows.length;
+    invalidate_();
+  });
+  notify_('予算の項目候補を ' + added + ' 件入れました。\n金額は空欄なので、各チームで「見込み（少なめ）」「見込み（多め）」を入れてください（ボードの「予算」タブからも入力できます）。');
 }

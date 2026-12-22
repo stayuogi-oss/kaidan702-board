@@ -46,6 +46,7 @@
     <button type="button" role="tab" data-tab="schedule" aria-selected="false" tabindex="-1">予定表</button>
     <button type="button" role="tab" data-tab="team" aria-selected="false" tabindex="-1">チーム</button>
     <button type="button" role="tab" data-tab="dist" aria-selected="false" tabindex="-1">振り分け</button>
+    <button type="button" role="tab" data-tab="budget" aria-selected="false" tabindex="-1">予算</button>
     <button type="button" role="tab" data-tab="materials" aria-selected="false" tabindex="-1">資料</button>
   </nav>
 
@@ -108,6 +109,13 @@
       </div>
       <button id="analyzeBtn" class="btn btn-accent" type="button">振り分け候補を作る</button>
       <div id="distResult"></div>
+    </section>
+
+    <section id="panel-budget" role="tabpanel" hidden>
+      <div id="budgetSummary"></div>
+      <div id="budgetChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
+      <div class="toggles"><button id="addBudgetBtn" class="btn btn-sm btn-primary" type="button" hidden>＋ 予算の項目を追加</button></div>
+      <div id="budgetList"></div>
     </section>
 
     <section id="panel-materials" role="tabpanel" hidden>
