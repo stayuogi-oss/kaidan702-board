@@ -26,7 +26,7 @@
     teamSel: '', showDone: false, matTeam: '',
     dist: { mode: 'sheet', result: null, busy: false, lastAdded: null },
     gate: false, viewMem: '',
-    schView: 'cal', calMonth: '', calDay: '', showAllReports: false, showDoneReq: false, budgetTeam: '', showCands: false,
+    schView: 'cal', calMonth: '', calDay: '', showAllReports: false, showDoneReq: false, budgetTeam: '', showCands: false, decTeam: '', decQuery: '',
     handout: { members: 10, perLeader: 1, teams: {}, withPass: true, cutLines: true }, previewOpen: false, hashDone: false
   };
   var $ = function (id) { return document.getElementById(id); };
@@ -274,7 +274,7 @@
     } else if (canEdit(t.team) && t.id) {
       actions = el('div', { cls: 'actions' }, [
         done ? btn('未着手に戻す', '', function () { quickStatus('task', t.id, '未着手'); })
-             : btn('✓ 完了にする', 'btn-primary', function () { quickStatus('task', t.id, '完了'); }),
+             : btn('✓ 完了にする（結果を記録）', 'btn-primary', function () { openCompleteForm(t); }),
         !done && t.status !== '進行中' ? btn('進行中にする', '', function () { quickStatus('task', t.id, '進行中'); }) : null,
         btn('編集', '', function () { openForm('task', t); })
       ]);
@@ -283,6 +283,8 @@
       head,
       el('p', { cls: 'item-title', text: t.title }),
       meta.length ? el('p', { cls: 'item-meta', text: meta.join('　') }) : null,
+      t.detail && t.status !== '候補' ? el('p', { cls: 'task-detail', text: t.detail }) : null,
+      t.result ? el('p', { cls: 'task-result', text: t.result + (t.doneDate ? '（' + fmtDay(t.doneDate) + ' 完了）' : '') }) : null,
       t.memo && opts.showMemo ? el('p', { cls: 'item-body', text: t.memo }) : null,
       actions
     ]), t.team);
@@ -546,6 +548,12 @@
     openSch.slice(0, 6).forEach(function (s) { sl.appendChild(schItem(s)); });
     if (openSch.length > 6) sl.appendChild(el('li', {}, [btn('予定表をすべて見る（' + openSch.length + '件）', '', function () { switchTab('schedule'); })]));
 
+    var hd = $('homeDecisions'); clear(hd);
+    var recentDec = (d.decisions || []).slice(0, 3);
+    if (!recentDec.length) hd.appendChild(emptyLi('まだ決定事項はありません。'));
+    recentDec.forEach(function (x) { hd.appendChild(decisionItem(x)); });
+    if ((d.decisions || []).length > 3) hd.appendChild(el('li', {}, [btn('決定事項をすべて見る', '', function () { switchTab('materials'); })]));
+
     var nl = $('homeNotices'); clear(nl);
     if (!d.notices.length) nl.appendChild(emptyLi('お知らせはありません。'));
     d.notices.slice(0, 8).forEach(function (n) { nl.appendChild(noticeItem(n)); });
@@ -761,7 +769,8 @@
         btn('＋ タスク', 'btn-primary', function () { openForm('task', { team: t.name }); }),
         btn('＋ 予定', '', function () { openForm('schedule', { team: t.name }); }),
         btn('＋ お知らせ', '', function () { openForm('notice', { team: t.name }); }),
-        btn('＋ 予算', '', function () { openForm('budget', { team: t.name }); })
+        btn('＋ 予算', '', function () { openForm('budget', { team: t.name }); }),
+        btn('＋ 決定事項', '', function () { openForm('decision', { team: t.name, date: todayIso() }); })
       ] : [btn('このチームのリーダーとしてログイン', '', function () { openLogin(t.name); })])
     ]);
     head.style.borderLeftColor = safeColor(t.color);
@@ -849,6 +858,14 @@
     sch.forEach(function (s) { sl.appendChild(schItem(s, { hideTeam: true })); });
     page.appendChild(sl);
 
+    var decs = (d.decisions || []).filter(function (x) { return x.team === t.name; });
+    page.appendChild(el('h2', { cls: 'sec' }, [document.createTextNode('決定事項'), el('span', { cls: 'count', text: decs.length })]));
+    var dl2 = el('ul', { cls: 'items' });
+    if (!decs.length) dl2.appendChild(emptyLi('まだ決定事項はありません。'));
+    decs.slice(0, 5).forEach(function (x) { dl2.appendChild(decisionItem(x, { hideTeam: true })); });
+    page.appendChild(dl2);
+    if (decs.length > 5) page.appendChild(el('div', { cls: 'actions' }, [btn('すべて見る（記録・資料タブ）', '', function () { state.decTeam = t.name; switchTab('materials'); })]));
+
     var tb = (d.budget || []).filter(function (b) { return b.team === t.name; });
     page.appendChild(el('h2', { cls: 'sec', text: '予算（だいたいかかりそうな金額）' }));
     page.appendChild(budgetSummaryBox(tb, 'このチームの見込み'));
@@ -878,6 +895,7 @@
 
   function renderMaterials(d) {
     renderHandoutOpts(d);
+    renderDecisions(d);
     teamChipList($('matChips'), state.matTeam, true, function (v) { state.matTeam = v; renderMaterials(state.data); });
     var ul = $('matList'); clear(ul);
     var mats = d.materials.filter(function (m) { return !state.matTeam || m.team === state.matTeam; });
@@ -1095,7 +1113,7 @@
       cb.checked = !!it.checked;
       cb.addEventListener('change', function () { it.checked = cb.checked; renderDistResult(); });
 
-      var kindSel = el('select', {}, [el('option', { text: 'タスク', attrs: { value: 'task' } }), el('option', { text: '予定', attrs: { value: 'schedule' } })]);
+      var kindSel = el('select', {}, [el('option', { text: 'タスク', attrs: { value: 'task' } }), el('option', { text: '予定', attrs: { value: 'schedule' } }), el('option', { text: '決定事項', attrs: { value: 'decision' } })]);
       kindSel.value = it.kind;
       kindSel.addEventListener('change', function () { it.kind = kindSel.value; renderDistResult(); });
 
@@ -1121,9 +1139,9 @@
         el('div', { cls: 'cand-grid' }, [
           el('label', { cls: 'field' }, [el('span', { text: '種類' }), kindSel]),
           el('label', { cls: 'field' }, [el('span', { text: 'チーム' }), teamSel]),
-          el('label', { cls: 'field wide' }, [el('span', { text: it.kind === 'schedule' ? '予定の内容' : 'タスクの内容' }), titleIn]),
+          el('label', { cls: 'field wide' }, [el('span', { text: it.kind === 'schedule' ? '予定の内容' : it.kind === 'decision' ? '決まったこと' : 'タスクの内容' }), titleIn]),
           el('label', { cls: 'field' }, [el('span', { text: '担当' }), ownerIn]),
-          el('label', { cls: 'field' }, [el('span', { text: it.kind === 'schedule' ? '日付' : '期限' }), dueIn])
+          el('label', { cls: 'field' }, [el('span', { text: it.kind === 'task' ? '期限' : '日付' }), dueIn])
         ]),
         it.exists ? el('p', { cls: 'warn', text: '同じ内容がすでに登録されています（二重登録に注意）' }) : null,
         it.checked && problem ? el('p', { cls: 'warn', text: problem }) : null
@@ -1152,7 +1170,7 @@
     };
     call('registerFromMinutes', [state.auth.token, payload], function (res) {
       ready.forEach(function (it) { it.checked = false; it.exists = true; });
-      var msg = res.tasks + '件のタスクと' + res.schedules + '件の予定を登録しました。';
+      var msg = 'タスク' + res.tasks + '件・予定' + res.schedules + '件・決定事項' + (res.decisions || 0) + '件を登録しました。';
       if (res.skipped && res.skipped.length) msg += '（登録できなかった行：' + res.skipped.length + '件）';
       state.dist.lastAdded = msg;
       if (r.req && r.req.text) { r.minutesId = ''; r.req.text = ''; } // 貼り付け分は議事録シートにも保存済み
@@ -1167,10 +1185,19 @@
     task: { title: 'タスク', fields: [
       { k: 'team', label: 'チーム', type: 'team' },
       { k: 'title', label: 'タスクの内容', type: 'text', req: true, max: 200 },
+      { k: 'detail', label: '内容・詳細（何を・どこまでやるか）', type: 'textarea', max: 1000 },
       { k: 'owner', label: '担当', type: 'text', max: 40 },
       { k: 'due', label: '期限', type: 'date' },
       { k: 'status', label: '状態', type: 'select', opts: TASK_STATUS, def: '未着手' },
+      { k: 'result', label: '結果・決まったこと（完了したら）', type: 'textarea', max: 1000 },
       { k: 'memo', label: 'メモ', type: 'textarea', max: 1000 }
+    ] },
+    decision: { title: '決定事項', fields: [
+      { k: 'date', label: '決まった日', type: 'date', req: true },
+      { k: 'team', label: 'チーム', type: 'team' },
+      { k: 'title', label: '決まったこと（例：ポスターはA2サイズ・50枚）', type: 'textarea', req: true, max: 500 },
+      { k: 'place', label: '決めた場（例：第2回全体会議、デザイン会議）', type: 'text', max: 80 },
+      { k: 'related', label: '関連するタスク（あれば）', type: 'text', max: 200 }
     ] },
     schedule: { title: '予定', fields: [
       { k: 'date', label: '日付', type: 'date', req: true },
@@ -1366,6 +1393,77 @@
     };
     var first = form.querySelector('input:not([disabled]),select:not([disabled]),textarea');
     if (first) first.focus();
+  }
+
+  /** 「完了にする」：結果を書いて、決定事項にも残せる */
+  function openCompleteForm(t) {
+    if (!canEdit(t.team)) return openLogin(t.team);
+    openModal('完了の記録');
+    var form = $('modalForm');
+    form.appendChild(el('p', { cls: 'complete-title', text: t.title }));
+    var result = el('textarea', { attrs: { maxlength: '1000', rows: '4', placeholder: '例：B案に決定。A2サイズ50枚を〇〇印刷に依頼（1/20納品）' } });
+    result.value = t.result || '';
+    result.style.minHeight = '110px';
+    form.appendChild(el('label', { cls: 'field' }, [el('span', { text: '結果・決まったこと（あとから見返せるように）' }), result]));
+    var toDec = el('input', { attrs: { type: 'checkbox' } }); toDec.checked = true;
+    form.appendChild(el('label', { cls: 'field-check' }, [toDec, document.createTextNode('決定事項の一覧にも記録する')]));
+    var place = el('input', { attrs: { type: 'text', maxlength: '80', placeholder: '例：デザイン会議（なくてもOK）' } });
+    form.appendChild(el('label', { cls: 'field' }, [el('span', { text: '決めた場' }), place]));
+    var err = el('p', { cls: 'form-error', attrs: { role: 'alert' } }); err.hidden = true;
+    var submit = el('button', { cls: 'btn btn-accent', text: '✓ 完了にする', attrs: { type: 'submit' } });
+    form.appendChild(err);
+    form.appendChild(el('div', { cls: 'actions' }, [submit, el('button', { cls: 'btn', text: 'キャンセル', attrs: { type: 'button' }, on: { click: closeModal } })]));
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      var text = result.value.trim();
+      submit.disabled = true; submit.textContent = '保存中…';
+      call('saveRecord', [state.auth.token, 'task', { id: t.id, status: '完了', result: text }], function (r) {
+        if (toDec.checked && text) {
+          call('saveRecord', [state.auth.token, 'decision', { date: todayIso(), team: t.team, title: text, place: place.value, related: t.title }], function (r2) {
+            closeModal(); if (r2.data) applyData(r2.data); toast('完了にして、決定事項にも記録しました');
+          }, function (msg) {
+            closeModal(); if (r.data) applyData(r.data); toast('完了にしましたが、決定事項の記録に失敗しました：' + msg, true);
+          });
+        } else {
+          closeModal(); if (r.data) applyData(r.data); toast('完了にしました');
+        }
+      }, function (msg) { submit.disabled = false; submit.textContent = '✓ 完了にする'; err.textContent = msg; err.hidden = false; });
+    };
+    result.focus();
+  }
+
+  function decisionItem(dc, opts) {
+    opts = opts || {};
+    var meta = [];
+    if (dc.place) meta.push('決めた場：' + dc.place);
+    if (dc.related) meta.push('関連タスク：' + dc.related);
+    return stripe(el('li', { cls: 'item' }, [
+      el('div', { cls: 'item-head' }, [el('span', { cls: 'dec-date', text: dc.date ? fmtDay(dc.date) : '日付なし' }), opts.hideTeam ? null : teamTag(dc.team)]),
+      el('p', { cls: 'item-title', text: dc.title }),
+      meta.length ? el('p', { cls: 'dec-meta', text: meta.join('　') }) : null,
+      canEdit(dc.team) && dc.id ? el('div', { cls: 'actions' }, [btn('編集', '', function () { openForm('decision', dc); })]) : null
+    ]), dc.team);
+  }
+
+  function renderDecisions(d) {
+    var all = d.decisions || [];
+    var q = String(state.decQuery || '').trim().toLowerCase();
+    teamChipList($('decChips'), state.decTeam, true, function (v) { state.decTeam = v; renderDecisions(state.data); });
+    $('addDecBtn').hidden = !(state.auth && editableTeams().length);
+    var list = all.filter(function (x) {
+      if (state.decTeam && x.team !== state.decTeam) return false;
+      if (!q) return true;
+      return (x.title + ' ' + x.place + ' ' + x.related + ' ' + x.team).toLowerCase().indexOf(q) >= 0;
+    });
+    $('decCount').textContent = list.length;
+    var box = $('decList'); clear(box);
+    if (!list.length) { box.appendChild(el('p', { cls: 'empty', text: all.length ? '条件に合う決定事項はありません。' : 'まだ決定事項はありません。' })); return; }
+    var month = null, ul = null;
+    list.forEach(function (x) {
+      var m = fmtMonth(x.date);
+      if (m !== month) { month = m; box.appendChild(el('div', { cls: 'month', text: m })); ul = el('ul', { cls: 'items' }); box.appendChild(ul); }
+      ul.appendChild(decisionItem(x));
+    });
   }
 
   function openTeamInfoForm(t) {
@@ -1668,6 +1766,8 @@
     b.addEventListener('click', function () { state.schView = b.getAttribute('data-view'); renderSchedule(state.data); });
   });
   $('analyzeBtn').addEventListener('click', analyze);
+  $('decSearch').addEventListener('input', function () { state.decQuery = $('decSearch').value; if (state.data) renderDecisions(state.data); });
+  $('addDecBtn').addEventListener('click', function () { openForm('decision', { team: state.decTeam, date: todayIso() }); });
   $('addBudgetBtn').addEventListener('click', function () { openForm('budget', { team: state.budgetTeam }); });
   $('forgetViewBtn').addEventListener('click', function () {
     if (!confirm('この端末に記憶した閲覧用の合言葉を消しますか？')) return;

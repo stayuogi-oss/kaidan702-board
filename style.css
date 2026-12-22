@@ -177,6 +177,15 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .b-ask-open{background:var(--late);border-color:var(--late);color:#fff}
 .b-ask-done{background:var(--ok);border-color:var(--ok);color:#fff}
 
+/* ===== 決定事項・記録 ===== */
+.search{display:block;width:100%;min-height:46px;margin:6px 0 8px;padding:6px 12px;border:2px solid #111;border-radius:10px;font-size:16px;background:#fff}
+.dec-date{font-size:15px;font-weight:900}
+.dec-meta{margin:2px 0 0;font-size:13px;font-weight:700;color:var(--ink-2);overflow-wrap:anywhere}
+.task-detail{margin:6px 0 0;padding:6px 10px;border-left:5px solid #888;background:#f6f6f6;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px}
+.task-result{margin:6px 0 0;padding:6px 10px;border-left:5px solid var(--ok);background:#eef8f1;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;font-weight:700}
+.task-result::before{content:"結果：";font-weight:900}
+.complete-title{margin:0 0 6px;font-size:17px;font-weight:900}
+
 /* ===== 予算 ===== */
 .bsum{border:3px solid #111;border-radius:12px;padding:10px 14px;margin-bottom:12px}
 .bsum-total{margin:0;font-size:26px;font-weight:900;line-height:1.3}

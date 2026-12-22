@@ -47,7 +47,7 @@
     <button type="button" role="tab" data-tab="team" aria-selected="false" tabindex="-1">チーム</button>
     <button type="button" role="tab" data-tab="dist" aria-selected="false" tabindex="-1">振り分け</button>
     <button type="button" role="tab" data-tab="budget" aria-selected="false" tabindex="-1">予算</button>
-    <button type="button" role="tab" data-tab="materials" aria-selected="false" tabindex="-1">資料</button>
+    <button type="button" role="tab" data-tab="materials" aria-selected="false" tabindex="-1">記録・<br>資料</button>
   </nav>
 
   <main>
@@ -65,6 +65,8 @@
       <ul id="urgentList" class="items"></ul>
       <h2 class="sec">未完了の予定 <span id="openSchCount" class="count"></span></h2>
       <ul id="openSchList" class="items"></ul>
+      <h2 class="sec">最近決まったこと</h2>
+      <ul id="homeDecisions" class="items"></ul>
       <h2 class="sec">お知らせ</h2>
       <ul id="homeNotices" class="items"></ul>
     </section>
@@ -120,16 +122,22 @@
     </section>
 
     <section id="panel-materials" role="tabpanel" hidden>
+      <h2 class="sec">決定事項 <span id="decCount" class="count"></span></h2>
+      <p class="muted">会議などで決まったことの記録です。タスクを「完了にする」ときに書いた結果も、ここに載せられます。</p>
+      <input id="decSearch" class="search" type="search" maxlength="40" placeholder="キーワードで探す（例：ポスター、チケット）" aria-label="決定事項をキーワードで探す">
+      <div id="decChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
+      <div class="toggles"><button id="addDecBtn" class="btn btn-sm btn-primary" type="button" hidden>＋ 決定事項を記録</button></div>
+      <div id="decList"></div>
+      <h2 class="sec">資料</h2>
+      <div id="matChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
+      <ul id="matList" class="items"></ul>
+      <div id="contactBox"></div>
       <section class="handout">
         <h2 class="sec">配布用カード（名刺サイズ・QRコード付き）</h2>
         <p class="muted">91×55mmのカードをA4に10枚並べて印刷します（市販の名刺用紙 A4・10面にも対応）。メンバー用は見るだけ、リーダー用のQRコードはそのチームのページが直接開きます。</p>
         <div id="handoutOpts"></div>
         <div class="actions"><button id="handoutBtn" class="btn btn-accent" type="button">カードを作る（プレビュー）</button></div>
       </section>
-      <h2 class="sec">資料</h2>
-      <div id="matChips" class="chips" role="group" aria-label="チームで絞り込み"></div>
-      <ul id="matList" class="items"></ul>
-      <div id="contactBox"></div>
     </section>
   </main>
 

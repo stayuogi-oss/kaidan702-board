@@ -51,7 +51,8 @@ const SH = {
   REPORTS: '週報',
   REQUESTS: 'お願い',
   BUDGET: '予算',
-  PHASES: '全体スケジュール'
+  PHASES: '全体スケジュール',
+  DECISIONS: '決定事項'
 };
 
 const ALL_TEAM = '全体';
@@ -102,10 +103,13 @@ const DEFAULT_TEAMS = [
 const KINDS = {
   task: {
     sheet: SH.TASKS, prefix: 'T',
-    headers: ['ID', 'チーム', 'タスク', '担当', '期限', '状態', '出典', 'メモ', '作成日時', '更新日時'],
+    headers: ['ID', 'チーム', 'タスク', '担当', '期限', '状態', '出典', 'メモ', '作成日時', '更新日時', '詳細', '結果', '完了日'],
+    ensureCols: ['詳細', '結果', '完了日'],
     fields: {
       team: { col: 'チーム', type: 'team', label: 'チーム' },
       title: { col: 'タスク', type: 'text', max: 200, required: true, label: 'タスク内容' },
+      detail: { col: '詳細', type: 'text', max: 1000, label: '内容・詳細' },
+      result: { col: '結果', type: 'text', max: 1000, label: '結果・決まったこと' },
       owner: { col: '担当', type: 'text', max: 40, label: '担当' },
       due: { col: '期限', type: 'date', label: '期限' },
       status: { col: '状態', type: 'enum', list: TASK_STATUS, def: '未着手', label: '状態' },
@@ -162,6 +166,17 @@ const KINDS = {
       due: { col: '期限', type: 'date', label: '期限' },
       status: { col: '状態', type: 'enum', list: REQ_STATUS, def: '未対応', label: '状態' },
       reply: { col: '返事', type: 'text', max: 1000, label: '返事' }
+    }
+  },
+  decision: {
+    sheet: SH.DECISIONS, prefix: 'D', autoCreate: true,
+    headers: ['ID', '日付', 'チーム', '内容', '決めた場', '関連タスク', '作成日時', '更新日時'],
+    fields: {
+      date: { col: '日付', type: 'date', required: true, label: '日付' },
+      team: { col: 'チーム', type: 'team', label: 'チーム' },
+      title: { col: '内容', type: 'text', max: 500, required: true, label: '決まったこと' },
+      place: { col: '決めた場', type: 'text', max: 80, label: '決めた場' },
+      related: { col: '関連タスク', type: 'text', max: 200, label: '関連タスク' }
     }
   },
   budget: {
@@ -332,7 +347,10 @@ function buildData_() {
     due: dateIso_(r.v['期限'], r.d['期限'], tz),
     status: oneOf_(text_(r.d['状態'], 10), TASK_STATUS, '未着手'),
     source: text_(r.d['出典'], 120),
-    memo: text_(r.d['メモ'], 1000)
+    memo: text_(r.d['メモ'], 1000),
+    detail: text_(r.d['詳細'], 1000),
+    result: text_(r.d['結果'], 1000),
+    doneDate: dateIso_(r.v['完了日'], r.d['完了日'], tz)
   })).filter(x => x.title)
     .sort((a, b) => cmp_(a.due || '9999', b.due || '9999'));
 
@@ -405,6 +423,16 @@ function buildData_() {
   }).filter(x => x.title)
     .sort((a, b) => cmp_(a.due || '9999', b.due || '9999'));
 
+  const decisions = readTable_(ss.getSheetByName(SH.DECISIONS)).map(r => ({
+    id: text_(r.d['ID'], 40),
+    date: dateIso_(r.v['日付'], r.d['日付'], tz),
+    team: teamOf_(r.d['チーム'], teams),
+    title: text_(r.d['内容'], 500),
+    place: text_(r.d['決めた場'], 80),
+    related: text_(r.d['関連タスク'], 200)
+  })).filter(x => x.title)
+    .sort((a, b) => cmp_(b.date || '', a.date || ''));
+
   // 全体スケジュール（月ごとのテーマ）
   const ym = (v, d) => {
     if (isDate_(v)) return Utilities.formatDate(v, tz, 'yyyy-MM');
@@ -447,6 +475,7 @@ function buildData_() {
     requests,
     budget,
     phases,
+    decisions,
     allTeam: ALL_TEAM,
     adminLabel: ADMIN_LABEL,
     schedule, tasks, notices, materials, minutes, reports
@@ -614,6 +643,7 @@ function saveRecord(token, kind, rec) {
       const t = values['見込み（少なめ）']; values['見込み（少なめ）'] = values['見込み（多め）']; values['見込み（多め）'] = t;
     }
     if (kind === 'request' && !id && values['依頼元'] === values['依頼先']) throw userError_('お願いするチームと、お願いされるチームが同じです。');
+    if (kind === 'task' && values['状態'] === '完了') values['完了日'] = values['完了日'] || todayDate_(ss);
 
     return withLock_(() => {
       const sheet = dataSheet_(ss, def);
@@ -658,6 +688,7 @@ function setStatus(token, kind, id, status) {
       const now = new Date();
       const values = {};
       values[def.fields.status.col] = st;
+      if (kind === 'task' && st === '完了') values['完了日'] = todayDate_(ss);
       if (hdr['更新日時']) values['更新日時'] = now;
       updateRow_(sheet, hdr, row, values);
       touchLastUpdated_(ss, now);
@@ -773,12 +804,19 @@ function registerFromMinutes(token, payload) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(String(payload.date || '')) ? payload.date : '';
     const source = text_(payload.title, 80) || '議事録';
     const sourceLabel = source + (date ? '（' + date.replace(/-/g, '/') + '）' : '');
-    const tasks = [], scheds = [], skipped = [];
+    const tasks = [], scheds = [], decs = [], skipped = [];
 
     items.forEach((it, i) => {
       it = it || {};
       try {
         if (!it.team) throw userError_('チームが未選択');
+        if (it.kind === 'decision') {
+          const dv = cleanRecord_('decision', { date: it.due || date || Utilities.formatDate(new Date(), tzOf_(ss), 'yyyy-MM-dd'),
+            team: it.team, title: it.title, place: sourceLabel, related: '' }, teams, false);
+          if (!canEditTeam_(auth, dv['チーム'])) throw userError_('「' + dv['チーム'] + '」の登録権限がありません');
+          decs.push(dv);
+          return;
+        }
         const isSched = it.kind === 'schedule';
         const rec = isSched
           ? { date: it.due, title: it.title, team: it.team, status: '予定',
@@ -797,8 +835,9 @@ function registerFromMinutes(token, payload) {
       const now = new Date();
       if (tasks.length) appendRows_(ss, KINDS.task, tasks, now);
       if (scheds.length) appendRows_(ss, KINDS.schedule, scheds, now);
+      if (decs.length) appendRows_(ss, KINDS.decision, decs, now);
 
-      const added = tasks.length + scheds.length;
+      const added = tasks.length + scheds.length + decs.length;
       const msheet = ss.getSheetByName(SH.MINUTES);
       if (msheet && added) {
         const hdr = headerMap_(msheet);
@@ -821,7 +860,7 @@ function registerFromMinutes(token, payload) {
       touchLastUpdated_(ss, now);
       invalidate_();
       return JSON.stringify({
-        ok: true, added, tasks: tasks.length, schedules: scheds.length, skipped,
+        ok: true, added, tasks: tasks.length, schedules: scheds.length, decisions: decs.length, skipped,
         data: JSON.parse(buildAndCache_())
       });
     });
@@ -838,13 +877,18 @@ function splitMinutes_(text, teams, baseDate, tz) {
   const lines = String(text).replace(/\r\n?/g, '\n').split('\n');
   const out = [];
   let section = null;
+  let decisionMode = false;   // 「■決定事項」などの見出しの下
 
   lines.forEach((raw, i) => {
     const line = raw.normalize('NFKC').replace(/\t/g, ' ').trim();
     if (!line) return;
 
     const header = detectHeader_(line, teams);
-    if (header !== undefined) { section = header; return; }
+    if (header !== undefined) {
+      decisionMode = /決定|決まった/.test(line) && !header;
+      section = header;
+      return;
+    }
 
     const body = stripBullet_(line);
     if (body.replace(/[\s。、.,]/g, '').length < 3) return;
@@ -879,8 +923,8 @@ function splitMinutes_(text, teams, baseDate, tz) {
       reason: reason,
       owner: owner ? text_(owner.name, 40) : '',
       due: due ? due.iso : '',
-      kind: schedLike ? 'schedule' : 'task',
-      checked: !!team && (taskLike || schedLike)
+      kind: (decisionMode || isDecisionLike_(body)) ? 'decision' : schedLike ? 'schedule' : 'task',
+      checked: !!team && (taskLike || schedLike || decisionMode || isDecisionLike_(body))
     });
   });
   return out;
@@ -953,6 +997,11 @@ function scoreKeywords_(body, teams) {
 
 function stripBullet_(s) {
   return s.replace(/^([・･●○◎◯□☐☑✓✔*＊\-–—→⇒>]|\d{1,2}[.)．、]|[①-⑳]|[(（]\d{1,2}[)）])\s*/, '').trim();
+}
+
+/** 「〜とする」「〜に決定」など、決まったことを書いた行 */
+function isDecisionLike_(s) {
+  return /(とする|とします|に決定|で決定|決定した|決定しました|に決まった|に決まりました|ことになった|ことにした|で確定|に確定|確定した)/.test(s);
 }
 
 function isTaskLike_(s) {
@@ -1100,6 +1149,7 @@ function dataSheet_(ss, def) {
   let sheet = ss.getSheetByName(def.sheet);
   if (!sheet && def.autoCreate) sheet = createDataSheet_(ss, def);
   if (!sheet) throw userError_('シート「' + def.sheet + '」がありません。メニューの「サンプルシートを作成」を実行してください。');
+  if (def.ensureCols) ensureColumns_(sheet, def.ensureCols);   // 以前作ったシートに新しい列を足す
   const hdr = headerMap_(sheet);
   if (!hdr['ID']) throw userError_('シート「' + def.sheet + '」の1行目に「ID」列がありません。');
   return sheet;
@@ -1156,7 +1206,7 @@ function appendRaw_(sheet, hdr, list) {
 }
 
 function applyFormat_(range, col) {
-  if (col === '日付' || col === '期限' || col === '週') range.setNumberFormat('yyyy/MM/dd');
+  if (col === '日付' || col === '期限' || col === '週' || col === '完了日') range.setNumberFormat('yyyy/MM/dd');
   else if (col === '作成日時' || col === '更新日時' || col === '振り分け日時') range.setNumberFormat('yyyy/MM/dd HH:mm');
   else if (col === '開始' || col === '終了') range.setNumberFormat('H:mm');
   else if (col === '見込み（少なめ）' || col === '見込み（多め）' || col === '実際の金額') range.setNumberFormat('#,##0');
@@ -1176,6 +1226,11 @@ function findKeyRow_(sheet, key) {
   const keys = sheet.getRange(2, 1, last - 1, 1).getDisplayValues();
   for (let i = 0; i < keys.length; i++) if (String(keys[i][0]).trim() === key) return i + 2;
   return 0;
+}
+
+function todayDate_(ss) {
+  const t = Utilities.formatDate(new Date(), tzOf_(ss), 'yyyy-MM-dd').split('-');
+  return new Date(Number(t[0]), Number(t[1]) - 1, Number(t[2]));
 }
 
 function newId_(prefix, ss) {
@@ -1368,7 +1423,7 @@ function fillMissingIds() {
   assertOwner_();
   const ss = getSs_();
   let count = 0;
-  [[SH.TASKS, 'T'], [SH.SCHEDULE, 'S'], [SH.NOTICES, 'N'], [SH.MINUTES, 'M'], [SH.REPORTS, 'R'], [SH.REQUESTS, 'Q'], [SH.BUDGET, 'B']].forEach(p => {
+  [[SH.TASKS, 'T'], [SH.SCHEDULE, 'S'], [SH.NOTICES, 'N'], [SH.MINUTES, 'M'], [SH.REPORTS, 'R'], [SH.REQUESTS, 'Q'], [SH.BUDGET, 'B'], [SH.DECISIONS, 'D']].forEach(p => {
     const sheet = ss.getSheetByName(p[0]);
     if (!sheet) return;
     const hdr = headerMap_(sheet);
@@ -1397,7 +1452,7 @@ function onEdit(e) {
   const now = new Date();
 
   try {
-    const prefixes = { [SH.TASKS]: 'T', [SH.SCHEDULE]: 'S', [SH.NOTICES]: 'N', [SH.MINUTES]: 'M', [SH.REPORTS]: 'R', [SH.REQUESTS]: 'Q', [SH.BUDGET]: 'B' };
+    const prefixes = { [SH.TASKS]: 'T', [SH.SCHEDULE]: 'S', [SH.NOTICES]: 'N', [SH.MINUTES]: 'M', [SH.REPORTS]: 'R', [SH.REQUESTS]: 'Q', [SH.BUDGET]: 'B', [SH.DECISIONS]: 'D' };
     const prefix = prefixes[name];
     if (prefix && e.range.getLastRow() >= 2) {
       const hdr = headerMap_(sheet);
