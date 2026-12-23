@@ -66,7 +66,8 @@ const IMPORTANCE = ['緊急', '重要', '通常'];
 const MINUTES_STATUS = ['未処理', '一部振り分け', '振り分け済'];
 const ASK_STATUS = ['なし', '未対応', '対応済み'];
 const REQ_STATUS = ['未対応', '対応中', '完了', '見送り'];
-const BUDGET_STATUS = ['見込み', '確定', '支払済'];
+const BUDGET_STATUS = ['検討中', '見込み', '確定', '支払済'];
+const BUDGET_KIND = ['支出', '収入'];
 const YEN_MAX = 100000000;
 /** 議事録の振り分けで「全体」と判定するキーワード */
 const ALL_KEYWORDS = ['長泉寺', '本堂', '住職', 'お寺', '予算', '会計', '全体会議', '反省会', '振り返り', '前日準備', '設営'];
@@ -181,9 +182,11 @@ const KINDS = {
   },
   budget: {
     sheet: SH.BUDGET, prefix: 'B', autoCreate: true,
-    headers: ['ID', 'チーム', '項目', '見込み（少なめ）', '見込み（多め）', '実際の金額', '状態', 'メモ', '作成日時', '更新日時'],
+    headers: ['ID', 'チーム', '項目', '見込み（少なめ）', '見込み（多め）', '実際の金額', '状態', 'メモ', '作成日時', '更新日時', '区分'],
+    ensureCols: ['区分'],
     fields: {
       team: { col: 'チーム', type: 'team', label: 'チーム' },
+      kind: { col: '区分', type: 'enum', list: BUDGET_KIND, def: '支出', label: '区分' },
       title: { col: '項目', type: 'text', max: 120, required: true, label: '項目' },
       low: { col: '見込み（少なめ）', type: 'yen', label: '見込み（少なめ）' },
       high: { col: '見込み（多め）', type: 'yen', label: '見込み（多め）' },
@@ -323,7 +326,8 @@ function buildData_() {
       ? Utilities.formatDate(g('最終更新日時').v, tz, 'yyyy/MM/dd HH:mm')
       : text_(g('最終更新日時').d, 40),
     contact: text_(g('問い合わせ先').d, 300),
-    venue: text_(g('会場').d, 100)
+    venue: text_(g('会場').d, 100),
+    budgetNote: text_(g('予算の前提').d, 1000)
   };
 
   const schedule = readTable_(ss.getSheetByName(SH.SCHEDULE)).map(r => ({
@@ -460,6 +464,7 @@ function buildData_() {
       high: num('見込み（多め）'),
       actual: num('実際の金額'),
       status: oneOf_(text_(r.d['状態'], 10), BUDGET_STATUS, '見込み'),
+      kind: oneOf_(text_(r.d['区分'], 5), BUDGET_KIND, '支出'),
       memo: text_(r.d['メモ'], 500)
     };
   }).filter(x => x.title);
@@ -1390,6 +1395,7 @@ function onOpen() {
     .addItem('全体スケジュールとやること候補を入れる（12/22版）', 'loadEventPlan2027')
     .addItem('チームの担当・メンバーを入れる（初回ミーティング）', 'loadTeamInfo2027')
     .addItem('予算の項目候補を入れる', 'loadBudgetCandidates2027')
+    .addItem('2027年予算を入れる', 'loadBudget2027')
     .addItem('チーム別の計画をタスクに入れる（12/23版）', 'loadTeamPlans2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
     .addItem('キャッシュをクリア', 'clearBoardCache')
@@ -1712,6 +1718,8 @@ function planData_() {
     schedule: d.schedule || [],
     phases: d.phases || [],
     teamPlans: d.teamPlans || [],
+    budget2027: d.budget2027 || [],
+    budget2027Note: d.budget2027Note || '',
     candidates: d.candidates || [],
     notices: d.notices || []
   };
@@ -2045,4 +2053,48 @@ function loadTeamPlans2027() {
   notify_('チーム別の計画をタスクに入れました。\n候補から採用 ' + res.adopted + '件・新しく追加 ' + res.added + '件' +
     (res.skipped ? '・入力済みのため変更なし ' + res.skipped + '件' : '') +
     '\n\n期限は計画の時期の目安（月の場合は月末など）です。担当と細かい日付は、各チームで話し合って直してください。');
+}
+
+/**
+ * メニュー「2027年予算を入れる」
+ *  ・PlanData.gs の budget2027（2027年予算表）を「予算」シートに入れる（収入・支出の区分つき）
+ *  ・金額が空のままの項目候補（最初に入れた例）は消す。金額を入れた項目や手で足した項目は残す
+ *  ・同じチーム・同じ項目名があれば入れない（何度押しても重複しない）
+ *  ・表の前提（※の注記）を「設定」シートの「予算の前提」に入れる
+ */
+function loadBudget2027() {
+  assertOwner_();
+  const pd = planData_();
+  if (!pd.budget2027.length) {
+    notify_('予算データ（PlanData.gs の budget2027）が見つかりません。\n最新の PlanData.gs を貼り付けて保存してから、もう一度実行してください。');
+    return;
+  }
+  const ss = getSs_();
+  const now = new Date();
+  const res = withLock_(() => {
+    const sheet = dataSheet_(ss, KINDS.budget);       // 「区分」列がなければ足す
+    const hdr = headerMap_(sheet);
+    const n = Math.max(sheet.getMaxRows() - 1, 1);
+    sheet.getRange(2, hdr['状態'], n, 1).setDataValidation(listRule_(BUDGET_STATUS));
+    sheet.getRange(2, hdr['区分'], n, 1).setDataValidation(listRule_(BUDGET_KIND));
+    const candTitles = BUDGET_CANDIDATES.map(c => c[1]);
+    const removed = removeRows_(sheet, r => candTitles.indexOf(String(r.d['項目']).trim()) >= 0 &&
+      !String(r.d['見込み（少なめ）']).trim() && !String(r.d['見込み（多め）']).trim() && !String(r.d['実際の金額']).trim());
+    const teams = loadTeams_(ss, false);
+    const have = {};
+    readTable_(sheet).forEach(r => { have[teamOf_(r.d['チーム'], teams) + '|' + String(r.d['項目']).trim()] = true; });
+    const rows = pd.budget2027.filter(b => !have[b[0] + '|' + b[2]]).map(b => ({
+      'チーム': b[0], '区分': b[1], '項目': neutralize_(b[2]),
+      '見込み（少なめ）': Number(b[3]) || 0, '見込み（多め）': Number(b[3]) || 0,
+      '状態': b[5] || '見込み', 'メモ': neutralize_(b[4] || '')
+    }));
+    if (rows.length) appendRows_(ss, KINDS.budget, rows, now);
+    if (pd.budget2027Note) setSetting_(ss, '予算の前提', neutralize_(pd.budget2027Note));
+    touchLastUpdated_(ss, now);
+    invalidate_();
+    return { added: rows.length, removed: removed, skipped: pd.budget2027.length - rows.length };
+  });
+  notify_('2027年予算を入れました。\n追加 ' + res.added + '件' + (res.skipped ? '・入力済みのため変更なし ' + res.skipped + '件' : '') +
+    (res.removed ? '・金額が空の項目候補を ' + res.removed + '件 削除' : '') +
+    '\n\nライトアップ費用は「検討中」として入れています（合計には入りません）。実施が決まったら状態を「見込み」にしてください。');
 }

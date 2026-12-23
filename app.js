@@ -17,7 +17,8 @@
   var ASK_STATUS = ['なし', '未対応', '対応済み'];
   var REQ_STATUS = ['未対応', '対応中', '完了', '見送り'];
   var REQ_OPEN = { '未対応': 1, '対応中': 1 };
-  var BUDGET_STATUS = ['見込み', '確定', '支払済'];
+  var BUDGET_STATUS = ['検討中', '見込み', '確定', '支払済'];
+  var BUDGET_KIND = ['支出', '収入'];
 
   var state = {
     data: null, loading: false, fetchedAt: 0, tab: 'home',
@@ -908,12 +909,11 @@
   /* ===== 予算 ===== */
   function fmtYen(n) {
     if (n == null) return '';
-    if (n >= 10000) return (Math.round(n / 1000) / 10).toString() + '万円';
-    return n.toLocaleString('ja-JP') + '円';
+    return Math.round(n).toLocaleString('ja-JP') + '円';
   }
   function fmtRange(lo, hi) {
     if (lo == null && hi == null) return '';
-    if (lo == null || hi == null || lo === hi) return '約' + fmtYen(lo != null ? lo : hi);
+    if (lo == null || hi == null || lo === hi) return fmtYen(lo != null ? lo : hi);
     return fmtYen(lo).replace(/円$/, '') + '〜' + fmtYen(hi);
   }
   /** 1項目の見込み：実際の金額があればそれ、なければ少なめ〜多め */
@@ -922,7 +922,9 @@
     var lo = b.low != null ? b.low : b.high, hi = b.high != null ? b.high : b.low;
     return lo == null ? null : { lo: lo, hi: hi };
   }
-  function sumBudget(list) {
+  /** 支出の合計（収入は除く。「検討中」は withPending のときだけ入れる） */
+  function sumBudget(list, withPending) {
+    list = list.filter(function (b) { return b.kind !== '収入' && (withPending || b.status !== '検討中'); });
     var s = { lo: 0, hi: 0, missing: 0, fixed: 0, paid: 0, count: list.length };
     list.forEach(function (b) {
       var r = itemRange(b);
@@ -934,14 +936,29 @@
     return s;
   }
 
+  function sumIncome(list, withPending) {
+    var s = { lo: 0, hi: 0, count: 0 };
+    list.forEach(function (b) {
+      if (b.kind !== '収入' || (!withPending && b.status === '検討中')) return;
+      var r = itemRange(b); s.count++;
+      if (r) { s.lo += r.lo; s.hi += r.hi; }
+    });
+    return s;
+  }
+  function fmtDiff(lo, hi) {
+    var f = function (n) { return (n >= 0 ? '+' : '−') + fmtYen(Math.abs(n)); };
+    return lo === hi ? f(lo) : f(lo) + ' 〜 ' + f(hi);
+  }
+
   function budgetItem(b, opts) {
     opts = opts || {};
     var r = itemRange(b);
-    var badge = { '見込み': 'b-open', '確定': 'b-fixed', '支払済': 'b-paid' }[b.status] || 'b-open';
+    var badge = { '検討中': 'b-cand', '見込み': 'b-open', '確定': 'b-fixed', '支払済': 'b-paid' }[b.status] || 'b-open';
+    var isIncome = b.kind === '収入';
     var kids = [
-      el('div', { cls: 'item-head' }, [opts.hideTeam ? null : teamTag(b.team), el('span', { cls: 'badge ' + badge, text: b.status })]),
+      el('div', { cls: 'item-head' }, [opts.hideTeam ? null : teamTag(b.team), isIncome ? el('span', { cls: 'badge b-income', text: '収入' }) : null, el('span', { cls: 'badge ' + badge, text: b.status })]),
       el('p', { cls: 'item-title', text: b.title }),
-      r ? el('p', { cls: 'amount', text: b.actual != null ? '実際 ' + fmtYen(b.actual) : fmtRange(b.low, b.high) })
+      r ? el('p', { cls: 'amount' + (isIncome ? ' income' : ''), text: (isIncome ? '収入 +' : '') + (b.actual != null ? '実際 ' + fmtYen(b.actual) : fmtRange(b.low, b.high)) + (b.status === '検討中' ? '（検討中・合計に入れていません）' : '') })
         : el('p', { cls: 'amount none', text: '金額未入力' }),
       b.actual != null && (b.low != null || b.high != null) ? el('p', { cls: 'item-meta', text: '見込み ' + fmtRange(b.low, b.high) }) : null,
       b.memo ? el('p', { cls: 'item-body', text: b.memo }) : null
@@ -957,17 +974,28 @@
   }
 
   function budgetSummaryBox(list, title) {
-    var s = sumBudget(list);
-    return el('div', { cls: 'bsum' }, [
-      el('p', { cls: 'bsum-label', text: title }),
-      el('p', { cls: 'bsum-total', text: s.count - s.missing ? fmtRange(s.lo, s.hi) : 'まだ金額が入っていません' }),
-      el('div', { cls: 'bsum-sub' }, [
-        el('span', { text: '項目 ' + s.count }),
-        s.missing ? el('span', { cls: 'warn-text', text: '金額未入力 ' + s.missing }) : null,
-        s.fixed ? el('span', { text: '確定 ' + fmtYen(s.fixed) }) : null,
-        s.paid ? el('span', { text: '支払済 ' + fmtYen(s.paid) }) : null
-      ])
-    ]);
+    var s = sumBudget(list, false), sp = sumBudget(list, true);
+    var inc = sumIncome(list, false);
+    var hasPending = sp.hi !== s.hi || sp.lo !== s.lo;
+    var kids = [el('p', { cls: 'bsum-label', text: title })];
+    if (inc.count) {
+      kids.push(el('div', { cls: 'bsum-grid' }, [
+        el('span', { text: '収入' }), el('strong', { text: fmtRange(inc.lo, inc.hi) || '0円' }),
+        el('span', { text: '支出' }), el('strong', { text: s.count - s.missing ? fmtRange(s.lo, s.hi) : '0円' }),
+        el('span', { text: '収支差額' }), el('strong', { cls: 'bsum-diff' + (inc.lo - s.hi < 0 ? ' minus' : ''), text: fmtDiff(inc.lo - s.hi, inc.hi - s.lo) })
+      ]));
+      if (hasPending) kids.push(el('p', { cls: 'bsum-pending', text: '検討中の項目も入れると：支出 ' + fmtRange(sp.lo, sp.hi) + '／収支差額 ' + fmtDiff(inc.lo - sp.hi, inc.hi - sp.lo) }));
+    } else {
+      kids.push(el('p', { cls: 'bsum-total', text: s.count - s.missing ? fmtRange(s.lo, s.hi) : 'まだ金額が入っていません' }));
+      if (hasPending) kids.push(el('p', { cls: 'bsum-pending', text: '検討中の項目も入れると ' + fmtRange(sp.lo, sp.hi) }));
+    }
+    kids.push(el('div', { cls: 'bsum-sub' }, [
+      el('span', { text: '支出の項目 ' + s.count }),
+      s.missing ? el('span', { cls: 'warn-text', text: '金額未入力 ' + s.missing }) : null,
+      s.fixed ? el('span', { text: '確定 ' + fmtYen(s.fixed) }) : null,
+      s.paid ? el('span', { text: '支払済 ' + fmtYen(s.paid) }) : null
+    ]));
+    return el('div', { cls: 'bsum' }, kids);
   }
 
   function renderBudget(d) {
@@ -990,11 +1018,13 @@
     box.appendChild(g);
     if (!state.auth || isAdmin() || d.budget === undefined) { /* 絞り込みはそのまま */ }
     else if (state.budgetTeam === '' && !state.budgetTeamAuto) { state.budgetTeam = state.auth.team; state.budgetTeamAuto = true; }
-    var summary = budgetSummaryBox(all, '全体の見込み（だいたいかかりそうな金額）');
+    if (d.settings.budgetNote) box.appendChild(el('div', { cls: 'callout budget-note' }, [el('p', { text: d.settings.budgetNote })]));
+    var summary = budgetSummaryBox(all, '2027年の予算（全体）');
     // チーム別のグラフ：濃い部分＝少なめ、薄い部分＝多めまでの幅
     var groups = d.teams.map(function (t) { return t.name; }).concat([d.allTeam]).map(function (name) {
-      return { name: name, s: sumBudget(all.filter(function (b) { return b.team === name; })) };
-    }).filter(function (g) { return g.s.count; });
+      var items = all.filter(function (b) { return b.team === name; });
+      return { name: name, s: sumBudget(items), n: items.length };
+    }).filter(function (g) { return g.n; });
     var max = Math.max.apply(null, groups.map(function (g) { return g.s.hi; }).concat([1]));
     var chart = el('div', { cls: 'bchart', attrs: { role: 'img', 'aria-label': 'チーム別の見込み金額' } });
     groups.forEach(function (g) {
@@ -1002,15 +1032,16 @@
       var lo = el('span', { cls: 'lo' }), hi = el('span', { cls: 'hi' });
       lo.style.left = '0'; lo.style.width = (g.s.lo / max * 100) + '%'; lo.style.background = c;
       hi.style.left = (g.s.lo / max * 100) + '%'; hi.style.width = ((g.s.hi - g.s.lo) / max * 100) + '%'; hi.style.background = c;
-      var label = g.s.count - g.s.missing ? fmtRange(g.s.lo, g.s.hi) : '未入力';
+      var label = !g.s.count ? '支出なし' : g.s.count - g.s.missing ? fmtRange(g.s.lo, g.s.hi) : '未入力';
       if (g.s.missing && g.s.count - g.s.missing) label += '（未入力' + g.s.missing + '）';
       chart.appendChild(el('div', { cls: 'brow' }, [
         el('span', { cls: 'brow-name', text: g.name }),
-        el('div', { cls: 'bbar' }, [lo, hi, el('span', { cls: 'bbar-text', text: label })])
+        el('div', { cls: 'bbar' }, [lo, hi]),
+        el('span', { cls: 'brow-amt', text: label })
       ]));
     });
     summary.appendChild(chart);
-    box.appendChild(summary);
+    box.insertBefore(summary, box.firstChild);   // 合計をいちばん上に
 
     teamChipList($('budgetChips'), state.budgetTeam, true, function (v) { state.budgetTeam = v; renderBudget(state.data); });
     $('addBudgetBtn').hidden = !(state.auth && editableTeams().length);
@@ -1019,7 +1050,7 @@
     groups.filter(function (g) { return !state.budgetTeam || g.name === state.budgetTeam; }).forEach(function (g) {
       var head = el('div', { cls: 'bgroup-head', color: teamColor(g.name) }, [
         el('span', { text: g.name }),
-        el('span', { cls: 'sum', text: g.s.count - g.s.missing ? fmtRange(g.s.lo, g.s.hi) : '未入力' })
+        el('span', { cls: 'sum', text: !g.s.count ? '' : '支出 ' + (g.s.count - g.s.missing ? fmtRange(g.s.lo, g.s.hi) : '未入力') })
       ]);
       list.appendChild(head);
       var ul = el('ul', { cls: 'items' });
@@ -1219,6 +1250,7 @@
     budget: { title: '予算の項目', fields: [
       { k: 'team', label: 'チーム', type: 'team' },
       { k: 'title', label: '項目（例：ポスターの印刷）', type: 'text', req: true, max: 120 },
+      { k: 'kind', label: '区分', type: 'select', opts: BUDGET_KIND, def: '支出' },
       { k: 'low', label: '見込み・少なめ（円。「3万」「30000」どちらでも）', type: 'yen' },
       { k: 'high', label: '見込み・多め（円。だいたいの上限。分からなければ空欄）', type: 'yen' },
       { k: 'actual', label: '実際の金額（確定・支払ったら）', type: 'yen' },

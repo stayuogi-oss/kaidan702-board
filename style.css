@@ -193,7 +193,8 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .bsum-sub{display:flex;flex-wrap:wrap;gap:4px 14px;margin:4px 0 0;font-size:14px;font-weight:800}
 .bsum-sub .warn-text{color:#8a0014}
 .bchart{display:grid;gap:8px;margin-top:10px}
-.brow{display:grid;grid-template-columns:7.5em 1fr;gap:8px;align-items:center;font-size:14px;font-weight:800}
+.brow{display:grid;grid-template-columns:6.2em 1fr auto;gap:6px;align-items:center;font-size:14px;font-weight:800}
+.brow-amt{font-size:13px;font-weight:900;white-space:nowrap;text-align:right;min-width:6.5em}
 .brow-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .bbar{position:relative;height:22px;border:2px solid #111;border-radius:6px;background:#fff;overflow:hidden}
 .bbar .lo,.bbar .hi{position:absolute;top:0;bottom:0}
@@ -205,6 +206,16 @@ h2.sec .count{font-size:14px;font-weight:800;padding:0 8px;border-radius:999px;b
 .amount.none{font-size:15px;color:#8a0014}
 .b-fixed{background:var(--now);border-color:var(--now);color:#fff}
 .b-paid{background:var(--ok);border-color:var(--ok);color:#fff}
+.b-income{background:#0b6b2e;border-color:#0b6b2e;color:#fff}
+.amount.income{color:#0b6b2e}
+.bsum-grid{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;align-items:baseline;margin:4px 0}
+.bsum-grid span{font-size:15px;font-weight:800;color:var(--ink-2)}
+.bsum-grid strong{font-size:20px;font-weight:900;text-align:right}
+.bsum-grid .bsum-diff{font-size:26px;color:#0b6b2e}
+.bsum-grid .bsum-diff.minus{color:#c4001a}
+.bsum-pending{margin:4px 0 0;padding:4px 8px;border:2px dashed #888;border-radius:8px;font-size:14px;font-weight:800}
+.budget-note p{margin:0;white-space:pre-wrap;font-size:14px}
+#budgetSummary > .callout{font-size:15px;padding:8px 12px}
 
 /* ===== チームページ ===== */
 .team-head{border:3px solid #111;border-radius:12px;padding:12px 14px;border-left-width:14px;margin-bottom:6px}
