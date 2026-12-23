@@ -1390,6 +1390,7 @@ function onOpen() {
     .addItem('全体スケジュールとやること候補を入れる（12/22版）', 'loadEventPlan2027')
     .addItem('チームの担当・メンバーを入れる（初回ミーティング）', 'loadTeamInfo2027')
     .addItem('予算の項目候補を入れる', 'loadBudgetCandidates2027')
+    .addItem('チーム別の計画をタスクに入れる（12/23版）', 'loadTeamPlans2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
     .addItem('キャッシュをクリア', 'clearBoardCache')
     .addItem('全員のログインを解除', 'resetLogins')
@@ -1710,6 +1711,7 @@ function planData_() {
     eventDate: d.eventDate || null,
     schedule: d.schedule || [],
     phases: d.phases || [],
+    teamPlans: d.teamPlans || [],
     candidates: d.candidates || [],
     notices: d.notices || []
   };
@@ -1983,4 +1985,64 @@ function loadBudgetCandidates2027() {
     invalidate_();
   });
   notify_('予算の項目候補を ' + added + ' 件入れました。\n金額は空欄なので、各チームで「見込み（少なめ）」「見込み（多め）」を入れてください（ボードの「予算」タブからも入力できます）。');
+}
+
+/**
+ * メニュー「チーム別の計画をタスクに入れる（12/23版）」
+ *  ・PlanData.gs の teamPlans（各チームが立てた計画）を、期限つきのタスクにする（予定表のカレンダーに出る）
+ *  ・同じ内容の「やること候補」があれば、新しく作らずにその候補を採用する（名前・期限・時期の目安を入れる）
+ *  ・すでにリーダーが採用・変更した候補や、同じ名前のタスクがあれば何もしない（何度押しても重複しない）
+ */
+const TEAM_PLAN_MARK = 'チーム計画（12/23）';
+
+function loadTeamPlans2027() {
+  assertOwner_();
+  const plans = planData_().teamPlans;
+  if (!plans.length) {
+    notify_('チーム別の計画データ（PlanData.gs の teamPlans）が見つかりません。\n最新の PlanData.gs を貼り付けて保存してから、もう一度実行してください。');
+    return;
+  }
+  const ss = getSs_();
+  const now = new Date();
+  const res = withLock_(() => {
+    refreshTaskStatusRule_(ss);
+    const sheet = dataSheet_(ss, KINDS.task);
+    const hdr = headerMap_(sheet);
+    const teams = loadTeams_(ss, false);
+    const rows = readTable_(sheet);
+    const byKey = {};
+    rows.forEach(r => { byKey[teamOf_(r.d['チーム'], teams) + '|' + String(r.d['タスク']).trim()] = r; });
+
+    let adopted = 0, added = 0, skipped = 0;
+    const toAdd = [];
+    plans.forEach(p => {
+      const team = p[0], title = p[1], due = parseIsoDate_(p[2]), timing = p[3], adopt = p[4], status = p[5] || '未着手';
+      const memo = '時期の目安：' + timing;
+      const same = byKey[team + '|' + title];
+      // 同じ名前の行がある：それが手つかずの候補なら採用、それ以外は入力済みとして何もしない
+      if (same && !(same !== true && String(same.d['状態']).trim() === '候補' && String(same.d['出典']).trim() !== TEAM_PLAN_MARK)) { skipped++; return; }
+      const cand = same || (adopt ? byKey[team + '|' + adopt] : null);
+      if (cand && cand !== true) {
+        if (String(cand.d['状態']).trim() !== '候補') { skipped++; return; }  // リーダーが採用・変更済み
+        const old = String(cand.d['メモ'] || '').trim();
+        updateRow_(sheet, hdr, cand.row, {
+          'タスク': neutralize_(title), '期限': due, '状態': status, '出典': TEAM_PLAN_MARK,
+          'メモ': neutralize_((old ? old + '／' : '') + memo), '更新日時': now
+        });
+        byKey[team + '|' + title] = cand;
+        adopted++;
+        return;
+      }
+      toAdd.push({ 'チーム': team, 'タスク': neutralize_(title), '期限': due, '状態': status, '出典': TEAM_PLAN_MARK, 'メモ': neutralize_(memo) });
+      byKey[team + '|' + title] = true;
+      added++;
+    });
+    if (toAdd.length) appendRows_(ss, KINDS.task, toAdd, now);
+    touchLastUpdated_(ss, now);
+    invalidate_();
+    return { adopted, added, skipped };
+  });
+  notify_('チーム別の計画をタスクに入れました。\n候補から採用 ' + res.adopted + '件・新しく追加 ' + res.added + '件' +
+    (res.skipped ? '・入力済みのため変更なし ' + res.skipped + '件' : '') +
+    '\n\n期限は計画の時期の目安（月の場合は月末など）です。担当と細かい日付は、各チームで話し合って直してください。');
 }
