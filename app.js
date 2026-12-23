@@ -341,6 +341,11 @@
       ]),
       el('p', { cls: 'item-title', text: n.title }),
       n.body ? el('p', { cls: 'item-body', text: n.body }) : null,
+      n.files && n.files.length ? el('div', { cls: 'att-list' }, n.files.map(function (f) {
+        return el('button', { cls: 'att', attrs: { type: 'button', 'aria-label': f.name + 'を開く' }, on: { click: function () { openAttachment(f); } } }, [
+          el('span', { cls: 'att-icon', text: fileIcon(f.name) }), el('span', { cls: 'att-name', text: f.name }), el('span', { cls: 'att-size', text: fmtSize(f.size) })
+        ]);
+      })) : null,
       canEdit(n.team) && n.id ? el('div', { cls: 'actions' }, [btn('編集', '', function () { openForm('notice', n); })]) : null
     ]);
   }
@@ -1245,6 +1250,7 @@
       { k: 'importance', label: '重要度', type: 'select', opts: ['通常', '重要', '緊急'], def: '通常' },
       { k: 'title', label: '見出し', type: 'text', req: true, max: 120 },
       { k: 'body', label: '本文', type: 'textarea', max: 2000 },
+      { k: 'files', label: '添付ファイル（PDF・画像・Word・Excelなど。5ファイル・各10MBまで）', type: 'files' },
       { k: 'visible', label: 'ボードに表示する（外すと非表示）', type: 'check', def: true }
     ] },
     budget: { title: '予算の項目', fields: [
@@ -1275,6 +1281,96 @@
       { k: 'reply', label: '対応メモ（返事・決まったこと）', type: 'textarea', max: 1000 }
     ] }
   };
+
+  /* ===== 添付ファイル ===== */
+  var ATTACH_EXT = ['pdf', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif', 'txt', 'csv', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip'];
+  var INLINE_TYPES = { 'application/pdf': 1, 'image/jpeg': 1, 'image/png': 1, 'image/gif': 1, 'image/webp': 1 };
+  var ATTACH_MAX = 10 * 1024 * 1024, ATTACH_FILES = 5;
+  function extOf(name) { var m = String(name).toLowerCase().match(/\.([a-z0-9]{1,5})$/); return m ? m[1] : ''; }
+  function fmtSize(n) { return n >= 1048576 ? (Math.round(n / 104857.6) / 10) + 'MB' : Math.max(1, Math.round(n / 1024)) + 'KB'; }
+  function fileIcon(name) {
+    var e = extOf(name);
+    return e === 'pdf' ? 'PDF' : /^(jpe?g|png|gif|webp|heic|heif)$/.test(e) ? '画像' : /^(xlsx?|csv)$/.test(e) ? '表' : /^(docx?|txt)$/.test(e) ? '文書' : /^pptx?$/.test(e) ? 'スライド' : 'ファイル';
+  }
+
+  /** お知らせの入力画面の添付欄。選んだらすぐアップロードし、IDの一覧を値にする */
+  function fileField(initial) {
+    var list = initial.map(function (f) { return { id: f.id, name: f.name, size: f.size }; });
+    var input = { uploading: 0 };
+    Object.defineProperty(input, 'value', { get: function () { return list.map(function (f) { return { id: f.id }; }); } });
+    var node = el('div', { cls: 'att-field' });
+    var picker = el('input', { attrs: { type: 'file', multiple: true, accept: ATTACH_EXT.map(function (e) { return '.' + e; }).join(',') } });
+    picker.className = 'visually-hidden';
+    picker.addEventListener('change', function () {
+      Array.prototype.forEach.call(picker.files, upload);
+      picker.value = '';
+    });
+    function upload(file) {
+      if (list.length + input.uploading >= ATTACH_FILES) return toast('添付は' + ATTACH_FILES + 'ファイルまでです', true);
+      if (ATTACH_EXT.indexOf(extOf(file.name)) < 0) return toast('「' + file.name + '」はこの種類のため添付できません', true);
+      if (file.size > ATTACH_MAX) return toast('「' + file.name + '」は10MBを超えています', true);
+      input.uploading++; render();
+      var reader = new FileReader();
+      reader.onload = function () {
+        call('uploadAttachment', [state.auth.token, { name: file.name, data: reader.result }], function (r) {
+          input.uploading--; list.push(r.file); render();
+        }, function (msg) { input.uploading--; render(); toast(msg, true); });
+      };
+      reader.onerror = function () { input.uploading--; render(); toast('ファイルを読み込めませんでした', true); };
+      reader.readAsDataURL(file);
+    }
+    function render() {
+      clear(node);
+      list.forEach(function (f, i) {
+        node.appendChild(el('div', { cls: 'att att-edit' }, [
+          el('span', { cls: 'att-icon', text: fileIcon(f.name) }), el('span', { cls: 'att-name', text: f.name }), el('span', { cls: 'att-size', text: fmtSize(f.size) }),
+          el('button', { cls: 'att-remove', text: '外す', attrs: { type: 'button', 'aria-label': f.name + 'を外す' }, on: { click: function () { list.splice(i, 1); render(); } } })
+        ]));
+      });
+      if (input.uploading) node.appendChild(el('p', { cls: 'muted', text: 'アップロード中…（' + input.uploading + '件）' }));
+      if (list.length + input.uploading < ATTACH_FILES) {
+        node.appendChild(el('button', { cls: 'btn btn-sm', text: '＋ ファイルを選ぶ', attrs: { type: 'button' }, on: { click: function () { picker.click(); } } }));
+      }
+      node.appendChild(picker);
+      if (list.length) node.appendChild(el('p', { cls: 'muted', text: '「外す」を押して保存すると、そのファイルは削除されます（ドライブのゴミ箱に30日間残ります）。' }));
+    }
+    render();
+    return { node: node, input: input };
+  }
+
+  /** 添付を開く：閲覧合言葉の確認を通してファイルを取り出し、画像は表示・それ以外は開く／保存 */
+  function openAttachment(f) {
+    toast('「' + f.name + '」を読み込んでいます…');
+    call('getAttachment', [f.id], function (r) {
+      var bin = atob(r.data), bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      var inline = !!INLINE_TYPES[r.type];
+      var blob = new Blob([bytes], { type: inline ? r.type : 'application/octet-stream' });
+      var url = URL.createObjectURL(blob);
+      $('toast').hidden = true;
+      openModal(r.name);
+      var form = $('modalForm');
+      if (/^image\//.test(r.type) && inline) {
+        var img = document.createElement('img');
+        img.src = url; img.alt = r.name; img.className = 'att-preview';
+        form.appendChild(img);
+      } else {
+        form.appendChild(el('p', { text: fileIcon(r.name) + '（' + fmtSize(bytes.length) + '）' }));
+      }
+      var acts = el('div', { cls: 'actions' });
+      if (inline) {
+        var openA = document.createElement('a');
+        openA.href = url; openA.target = '_blank'; openA.rel = 'noopener'; openA.className = 'btn btn-primary'; openA.textContent = '別の画面で開く';
+        acts.appendChild(openA);
+      }
+      var saveA = document.createElement('a');
+      saveA.href = url; saveA.download = r.name; saveA.className = 'btn'; saveA.textContent = '端末に保存';
+      acts.appendChild(saveA);
+      acts.appendChild(el('button', { cls: 'btn', text: '閉じる', attrs: { type: 'button' }, on: { click: function () { closeModal(); } } }));
+      form.appendChild(acts);
+      setTimeout(function () { URL.revokeObjectURL(url); }, 10 * 60 * 1000);
+    });
+  }
 
   /* ===== 日付の選択（大きなカレンダー） ===== */
   function isoFromParts(y, m, d) { return y + '-' + pad(m) + '-' + pad(d); }
@@ -1386,6 +1482,11 @@
       } else if (f.type === 'yen') {
         input = el('input', { attrs: { type: 'text', inputmode: 'decimal', maxlength: '20', placeholder: '例：30000 / 3万' } });
         input.value = v === null || v === undefined ? '' : String(v);
+      } else if (f.type === 'files') {
+        var ff = fileField(v || []);
+        inputs[f.k] = ff.input;
+        form.appendChild(el('div', { cls: 'field' }, [el('span', { text: f.label }), ff.node]));
+        return;
       } else if (f.type === 'date') {
         // 大きなボタンで選べる独自のカレンダー（<label>で囲むとボタンが誤反応するので div にする）
         var dp = datePicker(v, !f.req);
@@ -1410,6 +1511,9 @@
       e.preventDefault();
       var payload = isEdit ? { id: rec.id } : {};
       var missing = [];
+      if (Object.keys(inputs).some(function (k) { return inputs[k].uploading; })) {
+        err.textContent = 'ファイルのアップロードが終わるまでお待ちください。'; err.hidden = false; return;
+      }
       def.fields.forEach(function (f) {
         var inp = inputs[f.k];
         payload[f.k] = f.type === 'check' ? inp.checked : inp.value;

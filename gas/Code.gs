@@ -134,13 +134,15 @@ const KINDS = {
   },
   notice: {
     sheet: SH.NOTICES, prefix: 'N',
-    headers: ['ID', 'チーム', '重要度', '見出し', '本文', '更新日時', '表示'],
+    headers: ['ID', 'チーム', '重要度', '見出し', '本文', '更新日時', '表示', '添付'],
+    ensureCols: ['添付'],
     fields: {
       team: { col: 'チーム', type: 'team', label: 'チーム' },
       importance: { col: '重要度', type: 'enum', list: IMPORTANCE, def: '通常', label: '重要度' },
       title: { col: '見出し', type: 'text', max: 120, required: true, label: '見出し' },
       body: { col: '本文', type: 'text', max: 2000, label: '本文' },
-      visible: { col: '表示', type: 'bool', label: '表示' }
+      visible: { col: '表示', type: 'bool', label: '表示' },
+      files: { col: '添付', type: 'files', label: '添付ファイル' }
     }
   },
   report: {
@@ -210,7 +212,9 @@ const API_FUNCTIONS = {
   analyzeMinutes: (a) => analyzeMinutes(a[0], a[1]),
   registerFromMinutes: (a) => registerFromMinutes(a[0], a[1]),
   getLeaderSecrets: (a) => getLeaderSecrets(a[0]),
-  saveTeamInfo: (a) => saveTeamInfo(a[0], a[1])
+  saveTeamInfo: (a) => saveTeamInfo(a[0], a[1]),
+  uploadAttachment: (a) => uploadAttachment(a[0], a[1]),
+  getAttachment: (a) => getAttachment(a[0])
 };
 
 /** ブラウザで直接開いたとき用（データは返さない） */
@@ -369,6 +373,7 @@ function buildData_() {
         title: text_(r.d['見出し'], 120),
         body: text_(r.d['本文'], 2000),
         visible: true,
+        files: parseFiles_(r.d['添付']),
         updatedMs: ms,
         updated: ms ? Utilities.formatDate(new Date(ms), tz, 'M/d H:mm') : ''
       };
@@ -662,6 +667,9 @@ function saveRecord(token, kind, rec) {
       const now = new Date();
       if (hdr['更新日時']) values['更新日時'] = now;
       if (row) {
+        if (kind === 'notice' && hdr['添付'] && '添付' in values) {
+          trashRemovedFiles_(sheet.getRange(row, hdr['添付']).getDisplayValue(), values['添付']);
+        }
         updateRow_(sheet, hdr, row, values);
       } else {
         if (kind === 'task' && !values['出典']) values['出典'] = 'アプリで追加';
@@ -726,6 +734,7 @@ function cleanRecord_(kind, rec, teams, partial) {
         break;
       }
       case 'bool': v = v === true || v === 'true'; break;
+      case 'files': v = filesJson_(v); break;
       case 'yen': v = yen_(v); if (v === null) throw userError_(f.label + 'は0〜1億円の数字で入力してください。'); break;
     }
     if (f.required && (v === '' || v == null)) throw userError_(f.label + 'を入力してください。');
@@ -1396,6 +1405,7 @@ function onOpen() {
     .addItem('チームの担当・メンバーを入れる（初回ミーティング）', 'loadTeamInfo2027')
     .addItem('予算の項目候補を入れる', 'loadBudgetCandidates2027')
     .addItem('2027年予算を入れる', 'loadBudget2027')
+    .addItem('添付ファイルの準備（最初に1回）', 'setupAttachmentFolder')
     .addItem('チーム別の計画をタスクに入れる（12/23版）', 'loadTeamPlans2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
     .addItem('キャッシュをクリア', 'clearBoardCache')
@@ -2097,4 +2107,131 @@ function loadBudget2027() {
   notify_('2027年予算を入れました。\n追加 ' + res.added + '件' + (res.skipped ? '・入力済みのため変更なし ' + res.skipped + '件' : '') +
     (res.removed ? '・金額が空の項目候補を ' + res.removed + '件 削除' : '') +
     '\n\nライトアップ費用は「検討中」として入れています（合計には入りません）。実施が決まったら状態を「見込み」にしてください。');
+}
+
+/* ============================================================
+ *  お知らせの添付ファイル
+ *  ・事務局（スクリプトの持ち主）のドライブの専用フォルダに保存。共有設定は変えない（非公開のまま）
+ *  ・ボードからは閲覧合言葉の確認を通して API で取り出す（ファイルのURLは外に出さない）
+ * ============================================================ */
+const ATTACH = {
+  FOLDER_NAME: '七〇二怪談2027 運営ボード 添付ファイル',
+  MAX_BYTES: 10 * 1024 * 1024,
+  MAX_FILES: 5,
+  // 受け付ける拡張子と、保存するときの種類（HTML・SVG・スクリプト類は受け付けない）
+  TYPES: {
+    pdf: 'application/pdf', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp',
+    heic: 'image/heic', heif: 'image/heif', txt: 'text/plain', csv: 'text/csv',
+    doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    zip: 'application/zip'
+  }
+};
+
+function attachFolder_() {
+  const props = PropertiesService.getScriptProperties();
+  const id = props.getProperty('ATTACH_FOLDER_ID');
+  if (id) {
+    try { const f = DriveApp.getFolderById(id); if (!f.isTrashed()) return f; } catch (e) { /* 作り直す */ }
+  }
+  const folder = DriveApp.createFolder(ATTACH.FOLDER_NAME);
+  props.setProperty('ATTACH_FOLDER_ID', folder.getId());
+  return folder;
+}
+
+/** メニュー「添付ファイルの準備（最初に1回）」：ドライブの許可（承認）とフォルダ作成 */
+function setupAttachmentFolder() {
+  assertOwner_();
+  const folder = attachFolder_();
+  notify_('添付ファイル用のフォルダを用意しました。\nGoogleドライブ「' + folder.getName() + '」（共有はしていません）\n\nこのあと「デプロイを管理」→「新バージョン」でデプロイしてください。');
+}
+
+function safeFileName_(name) {
+  let n = text_(name, 100).replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').replace(/^\.+/, '');
+  return n || 'file';
+}
+
+function extOf_(name) {
+  const m = String(name).toLowerCase().match(/\.([a-z0-9]{1,5})$/);
+  return m ? m[1] : '';
+}
+
+/** ファイルがこのボードの添付フォルダにあるか */
+function inAttachFolder_(file) {
+  const fid = attachFolder_().getId();
+  const it = file.getParents();
+  while (it.hasNext()) if (it.next().getId() === fid) return true;
+  return false;
+}
+
+function uploadAttachment(token, req) {
+  return guard_(() => {
+    requireAuth_(token);
+    req = req || {};
+    const name = safeFileName_(req.name);
+    const ext = extOf_(name);
+    const mime = ATTACH.TYPES[ext];
+    if (!mime) throw userError_('この種類のファイルは添付できません（PDF・画像・Word・Excel・PowerPoint・テキスト・CSV・ZIP）。');
+    const b64 = String(req.data || '').replace(/^data:[^,]*,/, '');
+    if (!b64 || b64.length > Math.ceil(ATTACH.MAX_BYTES * 4 / 3) + 8) throw userError_('ファイルが大きすぎます（10MBまで）。');
+    let bytes;
+    try { bytes = Utilities.base64Decode(b64); } catch (e) { throw userError_('ファイルを読み込めませんでした。'); }
+    if (!bytes.length || bytes.length > ATTACH.MAX_BYTES) throw userError_('ファイルが大きすぎます（10MBまで）。');
+    const file = attachFolder_().createFile(Utilities.newBlob(bytes, mime, name));
+    return JSON.stringify({ ok: true, file: { id: file.getId(), name: name, size: bytes.length, type: mime } });
+  });
+}
+
+function getAttachment(id) {
+  return guard_(() => {
+    id = text_(id, 80);
+    if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) throw userError_('ファイルの指定が正しくありません。');
+    let file;
+    try { file = DriveApp.getFileById(id); } catch (e) { throw userError_('ファイルが見つかりません（削除された可能性があります）。'); }
+    if (file.isTrashed() || !inAttachFolder_(file)) throw userError_('ファイルが見つかりません（削除された可能性があります）。');
+    if (file.getSize() > ATTACH.MAX_BYTES) throw userError_('ファイルが大きすぎて開けません。');
+    const blob = file.getBlob();
+    const name = file.getName();
+    return JSON.stringify({ ok: true, name: name, type: ATTACH.TYPES[extOf_(name)] || 'application/octet-stream', data: Utilities.base64Encode(blob.getBytes()) });
+  });
+}
+
+/** 添付の一覧（ID）を検証して、シートに書く JSON にする */
+function filesJson_(v) {
+  let list = v;
+  if (typeof list === 'string') { try { list = JSON.parse(list || '[]'); } catch (e) { list = []; } }
+  if (!Array.isArray(list)) list = [];
+  if (list.length > ATTACH.MAX_FILES) throw userError_('添付は' + ATTACH.MAX_FILES + 'ファイルまでです。');
+  const out = [];
+  list.forEach(x => {
+    const id = text_(x && x.id, 80);
+    if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) return;
+    let file;
+    try { file = DriveApp.getFileById(id); } catch (e) { return; }
+    if (file.isTrashed() || !inAttachFolder_(file)) return;
+    const name = file.getName();
+    out.push({ id: id, name: name, size: file.getSize(), type: ATTACH.TYPES[extOf_(name)] || '' });
+  });
+  return out.length ? JSON.stringify(out) : '';
+}
+
+function parseFiles_(s) {
+  if (!s) return [];
+  try {
+    const list = JSON.parse(String(s));
+    return Array.isArray(list) ? list.slice(0, ATTACH.MAX_FILES).map(f => ({
+      id: text_(f.id, 80), name: text_(f.name, 100), size: Number(f.size) || 0, type: text_(f.type, 100)
+    })).filter(f => /^[A-Za-z0-9_-]{10,80}$/.test(f.id)) : [];
+  } catch (e) { return []; }
+}
+
+/** お知らせから外した添付ファイルはゴミ箱へ（30日間はドライブのゴミ箱から戻せる） */
+function trashRemovedFiles_(oldJson, newJson) {
+  const keep = {};
+  parseFiles_(newJson).forEach(f => { keep[f.id] = true; });
+  parseFiles_(oldJson).forEach(f => {
+    if (keep[f.id]) return;
+    try { const file = DriveApp.getFileById(f.id); if (inAttachFolder_(file)) file.setTrashed(true); } catch (e) { /* もうない */ }
+  });
 }
