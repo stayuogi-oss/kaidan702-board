@@ -251,13 +251,17 @@
     opts = opts || {};
     var late = isTaskLate(t), diff = dayDiff(t.due), done = t.status === '完了' || t.status === '中止';
     var cls = 'item' + (late ? ' is-late' : done ? ' is-done' : t.status === '進行中' ? ' is-doing' : '');
-    var dueText = t.due ? '期限 ' + fmtDay(t.due) + (!done && diff >= 0 ? (diff === 0 ? '（今日）' : '（あと' + diff + '日）') : '') : '期限なし';
+    var dueText = t.due ? '締め切り ' + fmtDay(t.due) + (!done && diff >= 0 ? (diff === 0 ? '（今日）' : '（あと' + diff + '日）') : '') : '締め切りなし';
+    if (t.start) dueText = '期間 ' + fmtDay(t.start) + '〜' + (t.due ? fmtDay(t.due) : '') + (t.due && !done && diff >= 0 ? (diff === 0 ? '（今日まで）' : '（締め切りまであと' + diff + '日）') : '');
+    var sdiff = t.start ? dayDiff(t.start) : null;
+    var notStarted = t.status === '未着手' && sdiff != null && sdiff <= 0 && !late;
     if (t.status === '候補') dueText = '';
     var head = el('div', { cls: 'item-head' }, [
       opts.hideTeam ? null : teamTag(t.team),
       taskStatusBadge(t.status),
       late ? el('span', { cls: 'badge b-late', text: '⚠ 期限切れ ' + (-diff) + '日' }) : null,
       !late && !done && diff != null && diff <= 3 ? el('span', { cls: 'badge b-soon', text: 'もうすぐ' }) : null,
+      notStarted ? el('span', { cls: 'badge b-soon', text: sdiff === 0 ? '▶ 今日から開始' : '▶ 開始日を過ぎています' }) : null,
       el('span', { cls: 'muted', text: dueText })
     ]);
     var meta = [];
@@ -601,6 +605,13 @@
         if (state.schOpenOnly && !TASK_OPEN[t.status]) return;
         rows.push({ kind: 'task', date: t.due, time: '', obj: t });
       });
+      // 開始日（締め切りと違う日のときだけ）
+      d.tasks.forEach(function (t) {
+        if (!t.start || t.start === t.due) return;
+        if (state.schTeam && t.team !== state.schTeam) return;
+        if (state.schOpenOnly && !TASK_OPEN[t.status]) return;
+        rows.push({ kind: 'taskStart', date: t.start, time: '', obj: t });
+      });
     }
     rows.sort(function (a, b) {
       var da = a.date || '9999', db = b.date || '9999';
@@ -643,7 +654,7 @@
     if (r.kind === 'sch') return schItem(r.obj);
     var li = taskItem(r.obj);
     li.classList.add('kind-task');
-    li.firstChild.insertBefore(el('span', { cls: 'badge', text: 'タスク期限' }), li.firstChild.firstChild);
+    li.firstChild.insertBefore(el('span', { cls: 'badge' + (r.kind === 'taskStart' ? ' b-start' : ''), text: r.kind === 'taskStart' ? '▶ 開始' : r.kind === 'taskSpan' ? '期間中' : '〆 締め切り' }), li.firstChild.firstChild);
     return li;
   }
 
@@ -707,7 +718,7 @@
     box.appendChild(grid);
     box.appendChild(el('p', { cls: 'cal-legend' }, [
       el('span', { cls: 'lg-sch', text: '予定（チームの色）' }),
-      el('span', { cls: 'lg-task', text: 'タスクの期限' }),
+      el('span', { cls: 'lg-task', text: 'タスク（▶開始日・〆締め切り）' }),
       el('span', { cls: 'lg-late', text: '期限切れ・未完了' })
     ]));
     if (undated) box.appendChild(el('p', { cls: 'muted', text: '日付未定の予定が ' + undated + ' 件あります（「一覧」で確認できます）。' }));
@@ -721,23 +732,35 @@
       var defTeam = state.schTeam || (state.auth.role === 'team' ? state.auth.team : '');
       detail.appendChild(el('div', { cls: 'actions' }, [
         btn('＋ この日に予定', 'btn-primary', function () { openForm('schedule', { team: defTeam, date: state.calDay }); }),
-        btn('＋ この日が期限のタスク', '', function () { openForm('task', { team: defTeam, due: state.calDay }); })
+        btn('＋ この日から始めるタスク', '', function () { openForm('task', { team: defTeam, start: state.calDay }); }),
+        btn('＋ この日が締め切りのタスク', '', function () { openForm('task', { team: defTeam, due: state.calDay }); })
       ]));
     }
     var ul = el('ul', { cls: 'items' }); ul.style.marginTop = '8px';
-    if (!dayList.length) ul.appendChild(emptyLi('この日の予定・タスクはありません。'));
+    if (!dayList.length) ul.appendChild(emptyLi('この日が開始日・締め切りのものや、この日の予定はありません。'));
     dayList.forEach(function (r) { ul.appendChild(rowItem(r)); });
     detail.appendChild(ul);
+    // この日が期間中（開始日の翌日〜締め切りの前日）のタスク
+    var span = state.schWithTasks ? state.data.tasks.filter(function (t) {
+      return t.start && t.due && t.start < state.calDay && state.calDay < t.due && TASK_OPEN[t.status] &&
+        (!state.schTeam || t.team === state.schTeam);
+    }) : [];
+    if (span.length) {
+      detail.appendChild(el('h2', { cls: 'sec' }, [document.createTextNode('この日が期間中のタスク'), el('span', { cls: 'count', text: span.length })]));
+      var su = el('ul', { cls: 'items' });
+      span.forEach(function (t) { su.appendChild(rowItem({ kind: 'taskSpan', obj: t })); });
+      detail.appendChild(su);
+    }
     box.appendChild(detail);
   }
 
   function calChip(r) {
-    var o = r.obj, isTask = r.kind === 'task';
+    var o = r.obj, isTask = r.kind === 'task' || r.kind === 'taskStart';
     var late = isTask ? isTaskLate(o) : isSchLate(o);
     var done = isTask ? !TASK_OPEN[o.status] : !!SCH_DONE[o.status];
     var chip = el('span', {
       cls: 'cal-ev' + (isTask ? ' is-task' : '') + (late ? ' is-late' : '') + (done ? ' is-done' : ''),
-      text: (isTask ? '' : (o.start ? o.start + ' ' : '')) + o.title,
+      text: (isTask ? (r.kind === 'taskStart' ? '▶' : '〆') : (o.start ? o.start + ' ' : '')) + o.title,
       color: isTask ? null : teamColor(o.team)
     });
     if (isTask) chip.style.borderLeftColor = safeColor(teamColor(o.team));
@@ -1177,7 +1200,7 @@
           el('label', { cls: 'field' }, [el('span', { text: 'チーム' }), teamSel]),
           el('label', { cls: 'field wide' }, [el('span', { text: it.kind === 'schedule' ? '予定の内容' : it.kind === 'decision' ? '決まったこと' : 'タスクの内容' }), titleIn]),
           el('label', { cls: 'field' }, [el('span', { text: '担当' }), ownerIn]),
-          el('label', { cls: 'field' }, [el('span', { text: it.kind === 'task' ? '期限' : '日付' }), dueIn])
+          el('label', { cls: 'field' }, [el('span', { text: it.kind === 'task' ? '締め切り' : '日付' }), dueIn])
         ]),
         it.exists ? el('p', { cls: 'warn', text: '同じ内容がすでに登録されています（二重登録に注意）' }) : null,
         it.checked && problem ? el('p', { cls: 'warn', text: problem }) : null
@@ -1223,7 +1246,8 @@
       { k: 'title', label: 'タスクの内容', type: 'text', req: true, max: 200 },
       { k: 'detail', label: '内容・詳細（何を・どこまでやるか）', type: 'textarea', max: 1000 },
       { k: 'owner', label: '担当', type: 'text', max: 40 },
-      { k: 'due', label: '期限', type: 'date' },
+      { k: 'start', label: '開始日（取りかかる日）', type: 'date' },
+      { k: 'due', label: '締め切り', type: 'date' },
       { k: 'status', label: '状態', type: 'select', opts: TASK_STATUS, def: '未着手' },
       { k: 'result', label: '結果・決まったこと（完了したら）', type: 'textarea', max: 1000 },
       { k: 'memo', label: 'メモ', type: 'textarea', max: 1000 }
@@ -1689,7 +1713,7 @@
     });
     p.appendChild(el('section', { cls: 'p-section' }, [
       el('h2', { text: '未完了のタスク（' + tasks.length + '件）' }),
-      el('table', { cls: 'p-table' }, [el('thead', {}, [el('tr', {}, ['チーム', '期限', 'タスク', '担当', '状態'].map(function (h) { return el('th', { text: h }); }))]), tbody])
+      el('table', { cls: 'p-table' }, [el('thead', {}, [el('tr', {}, ['チーム', '締め切り', 'タスク', '担当', '状態'].map(function (h) { return el('th', { text: h }); }))]), tbody])
     ]));
 
     var sch = d.schedule.filter(function (x) { return !SCH_DONE[x.status]; });

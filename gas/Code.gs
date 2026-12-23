@@ -104,15 +104,16 @@ const DEFAULT_TEAMS = [
 const KINDS = {
   task: {
     sheet: SH.TASKS, prefix: 'T',
-    headers: ['ID', 'チーム', 'タスク', '担当', '期限', '状態', '出典', 'メモ', '作成日時', '更新日時', '詳細', '結果', '完了日'],
-    ensureCols: ['詳細', '結果', '完了日'],
+    headers: ['ID', 'チーム', 'タスク', '担当', '期限', '状態', '出典', 'メモ', '作成日時', '更新日時', '詳細', '結果', '完了日', '開始日'],
+    ensureCols: ['詳細', '結果', '完了日', '開始日'],
     fields: {
       team: { col: 'チーム', type: 'team', label: 'チーム' },
       title: { col: 'タスク', type: 'text', max: 200, required: true, label: 'タスク内容' },
       detail: { col: '詳細', type: 'text', max: 1000, label: '内容・詳細' },
       result: { col: '結果', type: 'text', max: 1000, label: '結果・決まったこと' },
       owner: { col: '担当', type: 'text', max: 40, label: '担当' },
-      due: { col: '期限', type: 'date', label: '期限' },
+      start: { col: '開始日', type: 'date', label: '開始日' },
+      due: { col: '期限', type: 'date', label: '締め切り' },
       status: { col: '状態', type: 'enum', list: TASK_STATUS, def: '未着手', label: '状態' },
       source: { col: '出典', type: 'text', max: 120, label: '出典' },
       memo: { col: 'メモ', type: 'text', max: 1000, label: 'メモ' }
@@ -353,6 +354,7 @@ function buildData_() {
     title: text_(r.d['タスク'], 200),
     owner: text_(r.d['担当'], 40),
     due: dateIso_(r.v['期限'], r.d['期限'], tz),
+    start: dateIso_(r.v['開始日'], r.d['開始日'], tz),
     status: oneOf_(text_(r.d['状態'], 10), TASK_STATUS, '未着手'),
     source: text_(r.d['出典'], 120),
     memo: text_(r.d['メモ'], 1000),
@@ -654,6 +656,9 @@ function saveRecord(token, kind, rec) {
     }
     if (kind === 'request' && !id && values['依頼元'] === values['依頼先']) throw userError_('お願いするチームと、お願いされるチームが同じです。');
     if (kind === 'task' && values['状態'] === '完了') values['完了日'] = values['完了日'] || todayDate_(ss);
+    if (kind === 'task' && isDate_(values['開始日']) && isDate_(values['期限']) && values['開始日'] > values['期限']) {
+      throw userError_('開始日が締め切りより後になっています。');
+    }
 
     return withLock_(() => {
       const sheet = dataSheet_(ss, def);
@@ -1220,7 +1225,7 @@ function appendRaw_(sheet, hdr, list) {
 }
 
 function applyFormat_(range, col) {
-  if (col === '日付' || col === '期限' || col === '週' || col === '完了日') range.setNumberFormat('yyyy/MM/dd');
+  if (col === '日付' || col === '期限' || col === '週' || col === '完了日' || col === '開始日') range.setNumberFormat('yyyy/MM/dd');
   else if (col === '作成日時' || col === '更新日時' || col === '振り分け日時') range.setNumberFormat('yyyy/MM/dd HH:mm');
   else if (col === '開始' || col === '終了') range.setNumberFormat('H:mm');
   else if (col === '見込み（少なめ）' || col === '見込み（多め）' || col === '実際の金額') range.setNumberFormat('#,##0');
@@ -1406,7 +1411,7 @@ function onOpen() {
     .addItem('予算の項目候補を入れる', 'loadBudgetCandidates2027')
     .addItem('2027年予算を入れる', 'loadBudget2027')
     .addItem('添付ファイルの準備（最初に1回）', 'setupAttachmentFolder')
-    .addItem('チーム別の計画をタスクに入れる（12/23版）', 'loadTeamPlans2027')
+    .addItem('チーム別の計画をタスクに入れる（開始日も入れる）', 'loadTeamPlans2027')
     .addItem('空欄のIDを付ける', 'fillMissingIds')
     .addItem('キャッシュをクリア', 'clearBoardCache')
     .addItem('全員のログインを解除', 'resetLogins')
@@ -2031,12 +2036,18 @@ function loadTeamPlans2027() {
     const byKey = {};
     rows.forEach(r => { byKey[teamOf_(r.d['チーム'], teams) + '|' + String(r.d['タスク']).trim()] = r; });
 
-    let adopted = 0, added = 0, skipped = 0;
+    let adopted = 0, added = 0, skipped = 0, startFilled = 0;
     const toAdd = [];
     plans.forEach(p => {
       const team = p[0], title = p[1], due = parseIsoDate_(p[2]), timing = p[3], adopt = p[4], status = p[5] || '未着手';
+      const start = startFromTiming_(timing, due);
       const memo = '時期の目安：' + timing;
       const same = byKey[team + '|' + title];
+      // 前に入れたチーム計画のタスクで開始日が空なら、開始日だけ入れる
+      if (same && same !== true && String(same.d['出典']).trim() === TEAM_PLAN_MARK && !String(same.d['開始日'] || '').trim() && start && hdr['開始日']) {
+        sheet.getRange(same.row, hdr['開始日']).setNumberFormat('yyyy/MM/dd').setValue(start);
+        startFilled++;
+      }
       // 同じ名前の行がある：それが手つかずの候補なら採用、それ以外は入力済みとして何もしない
       if (same && !(same !== true && String(same.d['状態']).trim() === '候補' && String(same.d['出典']).trim() !== TEAM_PLAN_MARK)) { skipped++; return; }
       const cand = same || (adopt ? byKey[team + '|' + adopt] : null);
@@ -2044,23 +2055,24 @@ function loadTeamPlans2027() {
         if (String(cand.d['状態']).trim() !== '候補') { skipped++; return; }  // リーダーが採用・変更済み
         const old = String(cand.d['メモ'] || '').trim();
         updateRow_(sheet, hdr, cand.row, {
-          'タスク': neutralize_(title), '期限': due, '状態': status, '出典': TEAM_PLAN_MARK,
+          'タスク': neutralize_(title), '期限': due, '開始日': start || '', '状態': status, '出典': TEAM_PLAN_MARK,
           'メモ': neutralize_((old ? old + '／' : '') + memo), '更新日時': now
         });
         byKey[team + '|' + title] = cand;
         adopted++;
         return;
       }
-      toAdd.push({ 'チーム': team, 'タスク': neutralize_(title), '期限': due, '状態': status, '出典': TEAM_PLAN_MARK, 'メモ': neutralize_(memo) });
+      toAdd.push({ 'チーム': team, 'タスク': neutralize_(title), '期限': due, '開始日': start || '', '状態': status, '出典': TEAM_PLAN_MARK, 'メモ': neutralize_(memo) });
       byKey[team + '|' + title] = true;
       added++;
     });
     if (toAdd.length) appendRows_(ss, KINDS.task, toAdd, now);
     touchLastUpdated_(ss, now);
     invalidate_();
-    return { adopted, added, skipped };
+    return { adopted, added, skipped, startFilled };
   });
   notify_('チーム別の計画をタスクに入れました。\n候補から採用 ' + res.adopted + '件・新しく追加 ' + res.added + '件' +
+    (res.startFilled ? '・開始日を入れた ' + res.startFilled + '件' : '') +
     (res.skipped ? '・入力済みのため変更なし ' + res.skipped + '件' : '') +
     '\n\n期限は計画の時期の目安（月の場合は月末など）です。担当と細かい日付は、各チームで話し合って直してください。');
 }
@@ -2234,4 +2246,26 @@ function trashRemovedFiles_(oldJson, newJson) {
     if (keep[f.id]) return;
     try { const file = DriveApp.getFileById(f.id); if (inAttachFolder_(file)) file.setTrashed(true); } catch (e) { /* もうない */ }
   });
+}
+
+/**
+ * 計画の「時期の目安」から開始日を決める
+ *  「2027年1月」→1/1 「2月上旬」→2/1 「中旬」→11日 「下旬」→21日 「3〜4月」→3/1
+ *  「6月下旬〜7月上旬」→6/21 「6月25日（金）から1週間」→6/25 「開催後」「開催終了後」→締め切りと同じ日
+ */
+function startFromTiming_(timing, due) {
+  if (!isDate_(due)) return null;
+  let t = String(timing || '').normalize('NFKC').split(/[〜~]/)[0];
+  if (/\d$/.test(t)) t += '月';            // 「3〜4月」の「3」
+
+  if (/開催(終了)?後/.test(timing)) return due;
+  const y0 = (String(timing).match(/(\d{4})年/) || [])[1];
+  const md = t.match(/(\d{1,2})月(\d{1,2})日/);
+  const m = md ? md[1] : (t.match(/(\d{1,2})月/) || [])[1];
+  if (!m) return null;
+  let day = md ? Number(md[2]) : /中旬/.test(t) ? 11 : /下旬/.test(t) ? 21 : 1;
+  let y = y0 ? Number(y0) : due.getFullYear();
+  if (!y0 && Number(m) > due.getMonth() + 1) y -= 1;   // 締め切りより後の月なら前の年
+  const d = new Date(y, Number(m) - 1, day);
+  return d > due ? due : d;
 }
